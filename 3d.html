@@ -4474,16 +4474,6 @@
     pollGamepad: pollGamepad
   };
   
-window.__gtaGame = {
-  get state() { return state; },
-  get keys() { return keys; },
-  spawnCop: spawnCop,
-  triggerCrime: crime,
-  getCars: function() { return state.cars; },
-  getPeds: function() { return state.peds; },
-  getBullets: function() { return state.bullets; }
-};
-  
   requestAnimationFrame(frame);
 })();
 </script>
