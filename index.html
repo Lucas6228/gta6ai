@@ -1497,19 +1497,24 @@
   resetWorld();
   state.hintT = 0;
 
-  // debug handle (handy for poking at the sim from the console)
+  
+// --- GAME MODDING API BRIDGE ---
+  window.GameModAPI = {
+    state: state,
+    collections: { buildings: buildings, parks: parks, cars: state.cars, peds: state.peds, cops: state.cops, particles: state.particles },
+    utils: { rand: rand, randInt: randInt, burst: burst, crime: crime, hitsBuilding: hitsBuilding },
+    actions: { spawnCop: spawnCop, respawnPlayer: respawnPlayer, toggleCar: toggleCar, shoot: shoot },
+    hooks: {},
+    on(event, fn) { (this.hooks[event] || (this.hooks[event] = [])).push(fn); }
+  };
+  var _baseUpdate = update;
+  update = function(dt) {
+    if (window.GameModAPI.hooks.update) {
+      window.GameModAPI.hooks.update.forEach(function(fn) { fn(dt); });
+    }
+    _baseUpdate(dt);
+  };
 
-  window.__gta = { state: state, crime: crime, spawnCop: spawnCop, trafficPos: trafficPos, hitsBuilding: hitsBuilding, buildings: buildings, reset: resetWorld };
-
-  window.__gtaGame = {
-  get state() { return state; },
-  get keys() { return keys; },
-  spawnCop: spawnCop,
-  triggerCrime: crime,
-  getCars: function() { return state.cars; },
-  getPeds: function() { return state.peds; },
-  getBullets: function() { return state.bullets; }
-};
   
   requestAnimationFrame(frame);
   
