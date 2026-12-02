@@ -155,16 +155,37 @@ the stick moves the player. The HUD and online/chat bars move above the controls
 - Losing all stars makes surviving cops **leave the area** instead of vanishing.
 - Committing another crime while police are searching re-alerts them immediately.
 
+### Vehicles
+
+Traffic is a mix of six vehicle types, each with its own top speed,
+acceleration, handling and collision size:
+
+| Vehicle | Top speed |
+| --- | --- |
+| **BOX VAN** | 67 mph |
+| **SEDAN** | 89 mph |
+| **SPORTS CAR** | 152 mph |
+| **SUPERCAR** | 215 mph |
+| **STREET BIKE** | 161 mph |
+| **BLACKBIRD** | 300 mph |
+
+- The **BLACKBIRD** is an all-black bike. One is always parked near the start,
+  and a few more can appear in traffic at random.
+- Slow vans and fast sports cars share the roads, so traffic has a real speed range.
+- Bikes have two wheels and a visible rider; cars have four wheels.
+- The HUD shows the name of the vehicle you are driving.
+
 ### Driving and vehicles
 
 - Throttle, braking and reverse are separate: `W` accelerates and `S` brakes while
   moving forward, then reverses once stopped.
-- Speed-sensitive steering makes fast cars less twitchy; the handbrake
+- Speed-sensitive steering makes fast vehicles less twitchy; the handbrake
   (`Space` / `LT` / gamepad `B`) scrubs speed and tightens turns.
-- Cars have four visible wheels; the front pair turns with the steering input.
-- Player cars and traffic cars take collision, ram and bullet damage. Damaged cars
-  smoke, badly damaged cars catch fire, and a wreck explodes and disappears.
-  Guests forward their damage to the host so co-op stays consistent.
+- Cars have four visible wheels and bikes have two; the front wheel(s) turn with
+  the steering input.
+- Player vehicles and traffic take collision, ram and bullet damage. Damaged
+  vehicles smoke, badly damaged ones catch fire, and a wreck explodes and
+  disappears. Guests forward their damage to the host so co-op stays consistent.
 
 ### Ragdolls and destruction
 

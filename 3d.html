@@ -895,6 +895,57 @@
     [0.88, 0.66, 0.20], [0.20, 0.23, 0.27], [0.45, 0.28, 0.66],
     [0.22, 0.52, 0.34], [0.62, 0.62, 0.62], [0.55, 0.18, 0.20]
   ];
+  var BIKE_COLORS = [
+    [0.80, 0.14, 0.12], [0.14, 0.42, 0.82], [0.92, 0.74, 0.14],
+    [0.28, 0.72, 0.38], [0.78, 0.78, 0.80], [0.38, 0.24, 0.62]
+  ];
+
+  // Everything that can be driven or ridden. Speeds are game units per second;
+  // the HUD converts them to km/h or mph (1 unit = 2.23694 mph).
+  var VEHICLES = [
+    { id: 'van', label: 'BOX VAN', max: 30, rev: 9, accel: 16, accelFall: 36,
+      steer: 1.9, steerFall: 46, r: 2.05, w: 2.15, h: 0.95, len: 4.6,
+      cabW: 1.90, cabH: 0.72, cabLen: 1.60, spdMin: 6, spdMax: 10, weight: 21 },
+    { id: 'sedan', label: 'SEDAN', max: 40, rev: 14, accel: 22, accelFall: 50,
+      steer: 2.4, steerFall: 64, r: 1.85, w: 2.00, h: 0.78, len: 4.2,
+      cabW: 1.72, cabH: 0.66, cabLen: 2.10, spdMin: 9, spdMax: 15, weight: 40 },
+    { id: 'sport', label: 'SPORTS CAR', max: 68, rev: 14, accel: 34, accelFall: 80,
+      steer: 2.9, steerFall: 84, r: 1.80, w: 2.02, h: 0.62, len: 4.3,
+      cabW: 1.60, cabH: 0.50, cabLen: 1.90, spdMin: 14, spdMax: 22, weight: 21 },
+    { id: 'super', label: 'SUPERCAR', max: 96, rev: 15, accel: 46, accelFall: 112,
+      steer: 3.2, steerFall: 100, r: 1.75, w: 2.00, h: 0.55, len: 4.4,
+      cabW: 1.55, cabH: 0.44, cabLen: 1.70, spdMin: 18, spdMax: 28, weight: 7 },
+    { id: 'bike', label: 'STREET BIKE', max: 72, rev: 8, accel: 42, accelFall: 86,
+      steer: 3.3, steerFall: 74, r: 0.80, bike: true, w: 0.50, h: 0.70, len: 2.6,
+      spdMin: 16, spdMax: 26, weight: 6 },
+    { id: 'blackbird', label: 'BLACKBIRD', max: 134.1, rev: 8, accel: 64, accelFall: 150,
+      steer: 3.6, steerFall: 92, r: 0.75, bike: true, w: 0.50, h: 0.68, len: 2.7,
+      spdMin: 26, spdMax: 36, weight: 2, fixedColor: [0.015, 0.015, 0.02] }
+  ];
+
+  function vehicleIndex(id) {
+    for (var i = 0; i < VEHICLES.length; i++) {
+      if (VEHICLES[i].id === id) return i;
+    }
+    return 1;
+  }
+
+  function pickVehicle() {
+    var total = 0, i;
+    for (i = 0; i < VEHICLES.length; i++) total += VEHICLES[i].weight;
+    var r = Math.random() * total;
+    for (i = 0; i < VEHICLES.length; i++) {
+      r -= VEHICLES[i].weight;
+      if (r <= 0) return i;
+    }
+    return 1;
+  }
+
+  function vehicleColor(vt) {
+    var def = VEHICLES[vt] || VEHICLES[1];
+    if (def.fixedColor) return def.fixedColor.slice();
+    return (def.bike ? pick(BIKE_COLORS) : pick(CAR_COLORS)).slice();
+  }
 
   function makePlayer() {
     return { x: 0, z: 0, angle: 0, hp: 100, car: null, walk: 0, r: 0.55 };
@@ -943,15 +994,18 @@
     }
     var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     var d2 = pick(dirs);
+    var vt = pickVehicle();
+    var def = VEHICLES[vt];
     return {
       id: netNextEnt(),
       i: i, j: j,
       ni: i + d2[0], nj: j + d2[1],
       t: rand(0, 1),
-      spd: rand(9, 19),
+      spd: rand(def.spdMin, def.spdMax),
       stun: 0,
       hp: 100,
-      color: pick(CAR_COLORS)
+      veh: vt,
+      color: vehicleColor(vt)
     };
   }
 
@@ -1045,6 +1099,17 @@
 
     for (var i = 0; i < 26; i++) state.cars.push(makeTrafficCar());
     for (var p = 0; p < 70; p++) state.peds.push(makePed());
+
+    // one all-black BLACKBIRD is always parked just ahead of the spawn, on the
+    // road, so it is easy to find and has a clear run; a few more show up in
+    // traffic at random.
+    var bb = { x: 1.8, z: 5.0, yaw: 0 };
+    if (hitsBuilding(bb.x, bb.z, 1.0)) bb = spawnPointNear(6, 11, false);
+    state.parked.push({
+      x: bb.x, z: bb.z, yaw: bb.yaw || 0,
+      color: VEHICLES[vehicleIndex('blackbird')].fixedColor.slice(),
+      veh: vehicleIndex('blackbird')
+    });
   }
 
   /* ============================================================
@@ -1547,12 +1612,12 @@
     for (var i = 0; i < state.cars.length; i++) {
       var p = trafficPos(state.cars[i]);
       var d = dist2(p.x, p.z, x, z);
-      if (d < bd) { bd = d; best = { type: 'traffic', obj: state.cars[i], x: p.x, z: p.z, yaw: p.yaw, color: state.cars[i].color }; }
+      if (d < bd) { bd = d; best = { type: 'traffic', obj: state.cars[i], x: p.x, z: p.z, yaw: p.yaw, color: state.cars[i].color, veh: state.cars[i].veh }; }
     }
     for (var j = 0; j < state.parked.length; j++) {
       var pk = state.parked[j];
       var d2 = dist2(pk.x, pk.z, x, z);
-      if (d2 < bd) { bd = d2; best = { type: 'parked', obj: pk, x: pk.x, z: pk.z, yaw: pk.yaw, color: pk.color }; }
+      if (d2 < bd) { bd = d2; best = { type: 'parked', obj: pk, x: pk.x, z: pk.z, yaw: pk.yaw, color: pk.color, veh: pk.veh }; }
     }
     return best;
   }
@@ -1570,7 +1635,7 @@
     }
     if (!placed) { P.x = C.x; P.z = C.z; }
 
-    state.parked.push({ x: C.x, z: C.z, yaw: C.angle, color: C.color });
+    state.parked.push({ x: C.x, z: C.z, yaw: C.angle, color: C.color, veh: C.veh });
     if (state.parked.length > 14) state.parked.shift();
 
     P.car = null;
@@ -1601,17 +1666,23 @@
       if (pk >= 0) state.parked.splice(pk, 1);
     }
 
+    var vt = (typeof found.veh === 'number' && VEHICLES[found.veh]) ? found.veh : 1;
+    var def = VEHICLES[vt];
     P.car = {
       x: found.x, z: found.z,
       angle: found.yaw,
       speed: 0,
-      r: 1.85,
+      r: def.r,
       hp: 100,
       steer: 0,
-      color: found.color
+      color: found.color,
+      veh: vt,
+      max: def.max, rev: def.rev,
+      accel: def.accel, accelFall: def.accelFall,
+      steerBase: def.steer, steerFall: def.steerFall
     };
     P.x = found.x; P.z = found.z;
-    flash('JACKED');
+    flash(def.id === 'blackbird' ? 'BLACKBIRD \u2014 300 MPH' : 'JACKED \u2014 ' + def.label);
     state.score += 25;
   }
 
@@ -1825,7 +1896,10 @@
     var pz = P.car ? P.car.z : P.z;
     if (!isFinite(px) || !isFinite(pz)) { antiBan('invalid position'); return; }
 
-    if (P.car && (!isFinite(P.car.speed) || Math.abs(P.car.speed) > 48)) {
+    // the speed ceiling is per vehicle, so the 300 mph BLACKBIRD is legal
+    var speedCap = (P.car && typeof P.car.max === 'number') ? P.car.max : 48;
+    speedCap = Math.max(48, speedCap * 1.05 + 4);
+    if (P.car && (!isFinite(P.car.speed) || Math.abs(P.car.speed) > speedCap)) {
       antiBan('impossible speed');
       return;
     }
@@ -2148,7 +2222,8 @@
         Math.round(clamp(col[0], 0, 1) * 255),
         Math.round(clamp(col[1], 0, 1) * 255),
         Math.round(clamp(col[2], 0, 1) * 255),
-        Math.round(clamp(typeof c.hp === 'number' ? c.hp : 100, 0, 100))
+        Math.round(clamp(typeof c.hp === 'number' ? c.hp : 100, 0, 100)),
+        Math.round(clamp(typeof c.veh === 'number' ? c.veh : 1, 0, VEHICLES.length - 1))
       ]);
       if (cars.length >= 46) break;
     }
@@ -2214,7 +2289,7 @@
           id: id, net: true,
           wx: x, wz: z, wyaw: yaw,
           tx: x, tz: z, tyaw: yaw,
-          spd: 0, stun: 0, miss: 0, hp: 100,
+          spd: 0, stun: 0, miss: 0, hp: 100, veh: 1,
           color: [0.6, 0.6, 0.6]
         };
       }
@@ -2230,6 +2305,10 @@
       if (e.length >= 8) {
         var chp = Number(e[7]);
         if (isFinite(chp)) car.hp = clamp(chp, 0, 100);
+      }
+      if (e.length >= 9) {
+        var cvt = Number(e[8]);
+        if (isFinite(cvt)) car.veh = clamp(Math.round(cvt), 0, VEHICLES.length - 1);
       }
     }
     for (var cid in net.worldCars) {
@@ -2350,6 +2429,8 @@
       a: netRound(P.car ? P.car.angle : P.angle, 3),
       car: P.car ? 1 : 0,
       ca: P.car ? netRound(P.car.angle, 3) : 0,
+      ct: P.car ? ((typeof P.car.veh === 'number' ? P.car.veh : 1) | 0) : 1,
+      cc: P.car ? P.car.color : null,
       hp: Math.round(P.hp), w: state.wanted, b: state.busted > 0 ? 1 : 0
     };
   }
@@ -2384,13 +2465,19 @@
       c = net.clients[id] = {
         id: id, x: m.x, z: m.z, angle: a, carAngle: ca,
         tx: m.x, tz: m.z, tAngle: a, tCarAngle: ca,
-        car: false, hp: 100, wanted: 0, busted: 0, idle: 0,
+        car: false, carType: 1, carColor: null, hp: 100, wanted: 0, busted: 0, idle: 0,
         name: 'PLAYER', color: NET_COLORS[0], css: 'rgb(77,217,255)'
       };
     }
     c.tx = m.x; c.tz = m.z;
     c.tAngle = a; c.tCarAngle = ca;
     c.car = !!m.car;
+    if (typeof m.ct === 'number' && isFinite(m.ct)) {
+      c.carType = clamp(Math.round(m.ct), 0, VEHICLES.length - 1);
+    }
+    if (m.cc && m.cc.length === 3 && isFinite(m.cc[0]) && isFinite(m.cc[1]) && isFinite(m.cc[2])) {
+      c.carColor = [clamp(m.cc[0], 0, 1), clamp(m.cc[1], 0, 1), clamp(m.cc[2], 0, 1)];
+    }
     if (typeof m.hp === 'number' && isFinite(m.hp)) c.hp = clamp(m.hp, 0, 100);
     if (typeof m.w === 'number' && isFinite(m.w)) c.wanted = m.w;
     c.busted = m.b ? 1 : 0;
@@ -3095,12 +3182,20 @@
       var steer = mv.x;
       var handbrake = !!(keys['Space'] || pad.sprint);
 
+      // per-vehicle performance (older cars fall back to sedan numbers)
+      var vMax = (typeof C.max === 'number') ? C.max : 40;
+      var vRev = (typeof C.rev === 'number') ? C.rev : 14;
+      var vAccel = (typeof C.accel === 'number') ? C.accel : 22;
+      var vAccelFall = (typeof C.accelFall === 'number') ? C.accelFall : 50;
+      var vSteer = (typeof C.steerBase === 'number') ? C.steerBase : 2.4;
+      var vSteerFall = (typeof C.steerFall === 'number') ? C.steerFall : 64;
+
       if (throttle > 0.08) {
-        var accel = 24 * (1 - clamp(Math.abs(C.speed) / 48, 0, 0.82));
+        var accel = vAccel * (1 - clamp(Math.abs(C.speed) / vAccelFall, 0, 0.82));
         C.speed += accel * throttle * dt;
       } else if (throttle < -0.08) {
         if (C.speed > 1.5) C.speed += 34 * throttle * dt;  // brake
-        else C.speed += 14 * throttle * dt;                 // reverse
+        else C.speed += Math.max(12, vRev) * throttle * dt; // reverse
       } else {
         C.speed *= Math.exp(-0.55 * dt);
       }
@@ -3110,12 +3205,12 @@
         C.speed -= Math.sign(C.speed) * (0.9 + Math.abs(C.speed) * 0.035) * dt;
       } else C.speed = 0;
       if (handbrake) C.speed *= Math.exp(-3.4 * dt);
-      C.speed = clamp(C.speed, -14, 40);
+      C.speed = clamp(C.speed, -vRev, vMax);
 
       if (Math.abs(C.speed) > 0.3) {
         var sgn = C.speed > 0 ? 1 : -1;
         var grip = clamp(Math.abs(C.speed) / 6, 0, 1);
-        var rate = 2.4 * grip * (1 - clamp(Math.abs(C.speed) / 64, 0, 0.42));
+        var rate = vSteer * grip * (1 - clamp(Math.abs(C.speed) / vSteerFall, 0, 0.42));
         if (handbrake) rate *= 1.5;
         C.angle -= steer * rate * dt * sgn;
       }
@@ -3695,29 +3790,81 @@
   var view = new Float32Array(16);
   var vp = new Float32Array(16);
 
-  function drawCarBoxes(x, z, yaw, col, isCop, t, hp, steer) {
+  function drawBikeBoxes(x, z, yaw, col, hp, steer) {
     var fx = Math.sin(yaw), fz = Math.cos(yaw);
     var rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    var st = steer || 0;
+    var c = col || [0.05, 0.05, 0.06];
 
-    addShadow(x, z, 3.1, 5.4, 0.30, yaw);
+    addShadow(x, z, 1.35, 3.3, 0.28, yaw);
+
+    var wheel = [0.045, 0.045, 0.055];
+    // thin wheels, front pair steers
+    addBox(x + fx * 1.45, 0.05, z + fz * 1.45, 0.20, 0.62, 0.62, wheel[0], wheel[1], wheel[2], 1, yaw + st * 0.5, 0);
+    addBox(x - fx * 1.45, 0.05, z - fz * 1.45, 0.20, 0.62, 0.62, wheel[0], wheel[1], wheel[2], 1, yaw, 0);
+
+    // frame, engine, tank, seat
+    addBox(x, 0.40, z, 0.20, 0.26, 2.05, 0.05, 0.05, 0.06, 1, yaw, 0);
+    addBox(x, 0.52, z, 0.42, 0.34, 0.60, 0.08, 0.08, 0.09, 1, yaw, 0);
+    addBox(x + fx * 0.30, 0.74, z + fz * 0.30, 0.52, 0.38, 0.95, c[0], c[1], c[2], 1, yaw, 0);
+    addBox(x - fx * 0.60, 0.70, z - fz * 0.60, 0.40, 0.16, 0.90, 0.03, 0.03, 0.04, 1, yaw, 0);
+    addBox(x - fx * 1.28, 0.70, z - fz * 1.28, 0.36, 0.24, 0.55, c[0], c[1], c[2], 1, yaw, 0);
+
+    // fork, bars, lights, exhaust
+    addBox(x + fx * 1.30, 0.48, z + fz * 1.30, 0.10, 0.56, 0.10, 0.07, 0.07, 0.08, 1, yaw, 0);
+    addBox(x + fx * 1.15, 0.98, z + fz * 1.15, 0.92, 0.07, 0.10, 0.05, 0.05, 0.06, 1, yaw, 0);
+    addBox(x + fx * 1.52, 0.82, z + fz * 1.52, 0.22, 0.18, 0.10, 1.0, 0.95, 0.68, 1, yaw, 0);
+    addBox(x - fx * 1.57, 0.76, z - fz * 1.57, 0.18, 0.12, 0.06, 0.9, 0.08, 0.06, 1, yaw, 0);
+    addBox(x - fx * 0.95 - rx * 0.20, 0.55, z - fz * 0.95 - rz * 0.20, 0.12, 0.12, 0.60, 0.55, 0.55, 0.58, 1, yaw, 0);
+
+    // rider: dark jacket, helmet, legs and arms
+    addBox(x - fx * 0.10, 1.06, z - fz * 0.10, 0.48, 0.55, 0.40, 0.07, 0.07, 0.09, 1, yaw, 0);
+    addBox(x - fx * 0.05, 1.62, z - fz * 0.05, 0.36, 0.36, 0.36, 0.02, 0.02, 0.03, 1, yaw, 0);
+    addBox(x + rx * 0.30 + fx * 0.10, 0.45, z + rz * 0.30 + fz * 0.10, 0.16, 0.50, 0.30, 0.05, 0.05, 0.06, 1, yaw, 0);
+    addBox(x - rx * 0.30 + fx * 0.10, 0.45, z - rz * 0.30 + fz * 0.10, 0.16, 0.50, 0.30, 0.05, 0.05, 0.06, 1, yaw, 0);
+    addBox(x + rx * 0.32 + fx * 0.55, 1.18, z + rz * 0.32 + fz * 0.55, 0.12, 0.28, 0.55, 0.07, 0.07, 0.09, 1, yaw, 0);
+    addBox(x - rx * 0.32 + fx * 0.55, 1.18, z - rz * 0.32 + fz * 0.55, 0.12, 0.28, 0.55, 0.07, 0.07, 0.09, 1, yaw, 0);
+
+    // damaged bikes smoke and burn
+    if (typeof hp === 'number' && hp < 40) {
+      var flick = 0.15 + (hp < 15 ? 0.20 : 0.06);
+      var puff = 0.42 + Math.sin(state.t * 7 + x) * 0.10;
+      addBox(x + Math.sin(state.t * 2.3 + z) * 0.22, 1.45 + (state.t * 0.6 % 1.0), z + Math.cos(state.t * 2.1 + x) * 0.22,
+        puff, puff, puff, 0.25, 0.25, 0.26, 1, 0, 0);
+      if (hp < 15) addBox(x, 0.8, z, 0.55, 0.45, 0.55, 0.95, 0.38 + Math.sin(state.t * 20) * 0.12, 0.08, 1, 0, 0);
+    }
+  }
+
+  function drawCarBoxes(x, z, yaw, col, isCop, t, hp, steer, veh) {
+    var def = VEHICLES[veh] || VEHICLES[1];
+    if (def.bike) { drawBikeBoxes(x, z, yaw, col, hp, steer); return; }
+
+    var fx = Math.sin(yaw), fz = Math.cos(yaw);
+    var rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    var st = steer || 0;
+
+    var w = def.w, h = def.h, len = def.len;
+    var cw = def.cabW, ch = def.cabH, cl = def.cabLen;
+    var bodyB = 0.32, bodyTop = bodyB + h;
+    var wf = len * 0.32, wr = -len * 0.32, ws = w * 0.47;
+
+    addShadow(x, z, w + 1.1, len + 1.2, 0.30, yaw);
 
     // four wheels (simple boxes, front pair turns with the steering input)
     var wheel = [0.055, 0.055, 0.065];
-    var st = steer || 0;
-    var wf = 1.35, wr = -1.35, ws = 0.94;
     addBox(x + fx * wf + rx * ws, 0.02, z + fz * wf + rz * ws, 0.36, 0.56, 0.56, wheel[0], wheel[1], wheel[2], 1, yaw + st * 0.5, 0);
     addBox(x + fx * wf - rx * ws, 0.02, z + fz * wf - rz * ws, 0.36, 0.56, 0.56, wheel[0], wheel[1], wheel[2], 1, yaw + st * 0.5, 0);
     addBox(x + fx * wr + rx * ws, 0.02, z + fz * wr + rz * ws, 0.36, 0.56, 0.56, wheel[0], wheel[1], wheel[2], 1, yaw, 0);
     addBox(x + fx * wr - rx * ws, 0.02, z + fz * wr - rz * ws, 0.36, 0.56, 0.56, wheel[0], wheel[1], wheel[2], 1, yaw, 0);
 
-    addBox(x, 0.34, z, 2.0, 0.78, 4.2, col[0], col[1], col[2], 1, yaw, 0);
-    addBox(x, 1.12, z, 1.72, 0.66, 2.1, 0.09, 0.11, 0.14, 1, yaw, 0);
+    addBox(x, bodyB, z, w, h, len, col[0], col[1], col[2], 1, yaw, 0);
+    addBox(x, bodyTop, z, cw, ch, cl, 0.09, 0.11, 0.14, 1, yaw, 0);
 
-    var hx = x + fx * 2.13, hz = z + fz * 2.13;
+    var hx = x + fx * (len * 0.5 + 0.03), hz = z + fz * (len * 0.5 + 0.03);
     addBox(hx + rx * 0.62, 0.78, hz + rz * 0.62, 0.4, 0.24, 0.12, 1.0, 0.95, 0.68, 1, yaw, 0);
     addBox(hx - rx * 0.62, 0.78, hz - rz * 0.62, 0.4, 0.24, 0.12, 1.0, 0.95, 0.68, 1, yaw, 0);
 
-    var tx = x - fx * 2.13, tz = z - fz * 2.13;
+    var tx = x - fx * (len * 0.5 + 0.03), tz = z - fz * (len * 0.5 + 0.03);
     addBox(tx + rx * 0.66, 0.78, tz + rz * 0.66, 0.34, 0.22, 0.1, 0.85, 0.08, 0.08, 1, yaw, 0);
     addBox(tx - rx * 0.66, 0.78, tz - rz * 0.66, 0.34, 0.22, 0.1, 0.85, 0.08, 0.08, 1, yaw, 0);
 
@@ -3733,8 +3880,8 @@
 
     if (isCop) {
       var on = Math.sin(t * 16) > 0;
-      addBox(x, 1.78, z, 1.35, 0.2, 0.62, on ? 1.0 : 0.10, 0.12, on ? 0.10 : 1.0, 1, yaw, 0);
-      addBox(x, 0.5, z, 2.04, 0.42, 2.6, 0.12, 0.16, 0.24, 1, yaw, 0);
+      addBox(x, bodyTop + ch + 0.02, z, 1.35, 0.2, 0.62, on ? 1.0 : 0.10, 0.12, on ? 0.10 : 1.0, 1, yaw, 0);
+      addBox(x, 0.5, z, w + 0.04, 0.42, len * 0.62, 0.12, 0.16, 0.24, 1, yaw, 0);
     }
   }
 
@@ -3753,17 +3900,17 @@
 
     for (i = 0; i < state.parked.length; i++) {
       p = state.parked[i];
-      drawCarBoxes(p.x, p.z, p.yaw, p.color, false, 0);
+      drawCarBoxes(p.x, p.z, p.yaw, p.color, false, 0, 0, 0, p.veh);
     }
 
     for (i = 0; i < state.cars.length; i++) {
       p = trafficPos(state.cars[i]);
-      drawCarBoxes(p.x, p.z, p.yaw, state.cars[i].color, false, 0, state.cars[i].hp);
+      drawCarBoxes(p.x, p.z, p.yaw, state.cars[i].color, false, 0, state.cars[i].hp, 0, state.cars[i].veh);
     }
 
     for (i = 0; i < state.cops.length; i++) {
       var c = state.cops[i];
-      drawCarBoxes(c.x, c.z, c.angle, [0.92, 0.92, 0.94], true, c.flash);
+      drawCarBoxes(c.x, c.z, c.angle, [0.92, 0.92, 0.94], true, c.flash, 0, 0, 1);
     }
 
     for (i = 0; i < state.peds.length; i++) {
@@ -3782,13 +3929,13 @@
     for (var rid in net.clients) {
       var rc = net.clients[rid];
       if (rc.busted) continue;
-      if (rc.car) drawCarBoxes(rc.x, rc.z, rc.carAngle, rc.color, false, 0);
+      if (rc.car) drawCarBoxes(rc.x, rc.z, rc.carAngle, rc.carColor || rc.color, false, 0, 0, 0, rc.carType);
       else drawPedBoxes(rc.x, rc.z, rc.angle, rc.color, [0.85, 0.66, 0.5], 0);
     }
 
     var P = state.player;
     if (P.car) {
-      drawCarBoxes(P.car.x, P.car.z, P.car.angle, P.car.color, false, 0, P.car.hp, P.car.steer);
+      drawCarBoxes(P.car.x, P.car.z, P.car.angle, P.car.color, false, 0, P.car.hp, P.car.steer, P.car.veh);
     } else {
       drawPedBoxes(P.x, P.z, P.angle, [0.96, 0.96, 0.96], [0.85, 0.66, 0.5], P.walk);
     }
@@ -4056,8 +4203,12 @@
 
     // speed
     if (P.car) {
+      var vdef = VEHICLES[P.car.veh] || VEHICLES[1];
       var shown = Math.abs(P.car.speed) * (settings.units === 'mph' ? 2.23694 : 3.6);
       g.textAlign = 'right';
+      g.font = '700 12px ui-monospace, Consolas, monospace';
+      g.fillStyle = 'rgba(255,255,255,0.55)';
+      g.fillText(vdef.label, W - 18, H - 56);
       g.font = '800 34px ui-monospace, Consolas, monospace';
       g.fillStyle = 'rgba(255,255,255,0.92)';
       g.fillText(String(Math.round(shown)), W - 78, H - 34);
@@ -4072,11 +4223,12 @@
     if (!P.car && state.busted <= 0) {
       var near = nearestCar(P.x, P.z, 5.5);
       if (near) {
+        var ndef = VEHICLES[near.veh] || VEHICLES[1];
         g.fillStyle = 'rgba(0,0,0,0.55)';
         roundRect(g, W / 2 - 108, H - 92, 216, 30, 6);
         g.fill();
         g.fillStyle = '#ffe9a8';
-        g.fillText('[E]  JACK THIS CAR', W / 2, H - 76);
+        g.fillText('[E]  JACK ' + ndef.label, W / 2, H - 76);
       }
     }
 
@@ -4247,6 +4399,8 @@
     crime: crime,
     spawnCop: spawnCop,
     trafficPos: trafficPos,
+    vehicles: VEHICLES,
+    vehicleIndex: vehicleIndex,
     hitsBuilding: hitsBuilding,
     reset: resetWorld,
     step: step,
