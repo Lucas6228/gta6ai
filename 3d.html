@@ -55,6 +55,30 @@
   .mpHint { margin-top:14px; color:#7d8790; font-size:11px; line-height:1.6; }
   .mpHint b { color:#c9d1d9; }
   #mpLeave { width:100%; margin-top:8px; }
+
+  /* ---- pause menu ---- */
+  #pauseMenu {
+    position:fixed; inset:0; z-index:22; display:flex; align-items:center; justify-content:center;
+    background:rgba(5,7,9,.62); cursor:default;
+  }
+  #pauseMenu .mpPanel { width:min(92vw,410px); }
+  .pauseRow {
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    margin:18px 0 6px; color:#c9d1d9; font-size:12px; letter-spacing:.12em;
+  }
+  .segBtns { display:flex; gap:6px; }
+  .segBtns button { min-width:74px; }
+  .segBtns button.active { background:#e0b13c; color:#161616; border-color:#e0b13c; }
+  #pauseStats {
+    margin:14px 0 18px; padding:12px; background:#0b0d10;
+    border:1px solid rgba(255,255,255,.12); border-radius:8px;
+    color:#9aa4ae; font-size:12px; line-height:1.85;
+  }
+  #pauseStats b { color:#e8e8e8; }
+  #pauseStats .warn { color:#ff6b5e; }
+  #pauseResume { width:100%; background:#e0b13c; color:#161616; border-color:#e0b13c; }
+  #pauseResume:hover { background:#f2c65c; }
+  #pauseOnline { width:100%; margin-top:8px; }
 </style>
 </head>
 <body>
@@ -92,6 +116,31 @@
     <div class="mpHint">
       <b>M</b> or <b>ESC</b> closes this panel &middot; <b>P</b> pauses<br>
       Host a game, then share the code. Friends open the same page and Join.
+    </div>
+  </div>
+</div>
+
+<div id="pauseMenu" class="hidden">
+  <div class="mpPanel">
+    <h1>PAUSED</h1>
+    <p class="mpSub">GAME PAUSED &middot; SETTINGS</p>
+
+    <div class="pauseRow">
+      <span>SPEED UNITS</span>
+      <div class="segBtns">
+        <button id="pauseKmh" type="button" data-units="kmh">KM/H</button>
+        <button id="pauseMph" type="button" data-units="mph">MPH</button>
+      </div>
+    </div>
+
+    <div id="pauseStats"></div>
+
+    <button id="pauseResume" type="button">RESUME</button>
+    <button id="pauseOnline" type="button">ONLINE MENU</button>
+
+    <div class="mpHint">
+      <b>P</b> or <b>ESC</b> resumes &middot; <b>M</b> opens online<br>
+      The speed unit is remembered on this device.
     </div>
   </div>
 </div>
@@ -622,6 +671,33 @@
     }
     return hit;
   }
+
+  // circle-vs-circle overlap, returns the corrected position for the first circle
+  function pushCircleOut(x, z, r, ox, oz, orad) {
+    var dx = x - ox, dz = z - oz;
+    var rs = r + orad;
+    var d2 = dx * dx + dz * dz;
+    if (d2 >= rs * rs) return null;
+    var d = Math.sqrt(d2);
+    var nx, nz;
+    if (d < 0.0001) { nx = 1; nz = 0; d = 0.0001; }
+    else { nx = dx / d; nz = dz / d; }
+    var push = rs - d + 0.02;
+    return { x: x + nx * push, z: z + nz * push, nx: nx, nz: nz, overlap: push };
+  }
+
+  // sampled line-of-sight between two points (walls block sight)
+  function lineOfSight(ax, az, bx, bz) {
+    var dx = bx - ax, dz = bz - az;
+    var d = Math.hypot(dx, dz);
+    if (d < 0.001) return true;
+    var steps = Math.max(1, Math.ceil(d / 6));
+    for (var s = 1; s < steps; s++) {
+      var t = s / steps;
+      if (hitsBuilding(ax + dx * t, az + dz * t, 0.15)) return false;
+    }
+    return true;
+  }
   /* ============================================================
      GAME STATE
      ============================================================ */
@@ -639,6 +715,7 @@
     stains: [],
     wanted: 0,
     heat: 0,
+    seen: false,
     busted: 0,
     bustedText: 'BUSTED',
     score: 0,
@@ -649,11 +726,16 @@
     copCooldown: 0,
     copRemoveTimer: 0,
     shootCooldown: 0,
+    crashCooldown: 0,
+    carHitCooldown: 0,
+    copCrimeCooldown: 0,
     moving: false
   };
 
   var keys = Object.create(null);
   var mouse = { x: 0, y: 0, down: false };
+  var pauseMenuOpen = false;
+  var settings = { units: 'kmh' };
 
   var SHIRTS = [
     [0.85, 0.30, 0.28], [0.28, 0.48, 0.85], [0.88, 0.72, 0.28],
@@ -716,6 +798,7 @@
       ni: i + d2[0], nj: j + d2[1],
       t: rand(0, 1),
       spd: rand(9, 19),
+      stun: 0,
       color: pick(CAR_COLORS)
     };
   }
@@ -746,6 +829,7 @@
     state.stains.length = 0;
     state.wanted = 0;
     state.heat = 0;
+    state.seen = false;
     state.busted = 0;
     state.score = 0;
     state.msg = '';
@@ -755,6 +839,9 @@
     state.copCooldown = 0;
     state.copRemoveTimer = 0;
     state.shootCooldown = 0;
+    state.crashCooldown = 0;
+    state.carHitCooldown = 0;
+    state.copCrimeCooldown = 0;
     state.player = makePlayer();
     camera.yaw = 0;
     forceChunksNow(0, 0);
@@ -766,11 +853,16 @@
   /* ============================================================
      CRIME
      ============================================================ */
+  function heatForWanted(w) { return 9 + w * 2.4; }
+
   function crime(n) {
     if (state.busted > 0) return;
+    var before = state.wanted;
     state.wanted = clamp(state.wanted + n, 0, 5);
-    state.heat = 20;
-    flash(state.wanted >= 3 ? 'WANTED LEVEL UP' : 'WANTED');
+    state.heat = Math.max(state.heat, heatForWanted(state.wanted));
+    for (var i = 0; i < state.cops.length; i++) state.cops[i].leaving = false;
+    if (state.wanted > before) flash(state.wanted >= 3 ? 'WANTED LEVEL UP' : 'WANTED');
+    else if (state.wanted > 0) flash('COPS ALERTED');
   }
 
   function flash(msg) { state.msg = msg; state.msgT = 1.6; }
@@ -779,20 +871,32 @@
     var p = state.player;
     var px = p.car ? p.car.x : p.x;
     var pz = p.car ? p.car.z : p.z;
-    var bx = -1, bz = -1, best = -1;
-    for (var n = 0; n < 40; n++) {
-      var i = Math.round((px + rand(-360, 360)) / CELL);
-      var j = Math.round((pz + rand(-360, 360)) / CELL);
-      var d = dist2(i * CELL, j * CELL, px, pz);
-      if (d > 160 * 160 && d < 420 * 420) { bx = i * CELL; bz = j * CELL; best = d; break; }
+    var minR = state.wanted >= 4 ? 110 : 170;
+    var maxR = state.wanted >= 4 ? 320 : 430;
+    var bx = null, bz = null;
+    for (var n = 0; n < 60; n++) {
+      var i = Math.round((px + rand(-430, 430)) / CELL);
+      var j = Math.round((pz + rand(-430, 430)) / CELL);
+      var wi = i * CELL, wj = j * CELL;
+      var d = dist2(wi, wj, px, pz);
+      if (d > minR * minR && d < maxR * maxR && !hitsBuilding(wi, wj, 2.4)) {
+        bx = wi; bz = wj; break;
+      }
     }
-    if (bx < 0) { bx = px + rand(-260, 260); bz = pz + rand(-260, 260); }
+    if (bx === null) {
+      var a = rand(0, TAU), rr = rand(minR, maxR);
+      bx = Math.round((px + Math.cos(a) * rr) / CELL) * CELL;
+      bz = Math.round((pz + Math.sin(a) * rr) / CELL) * CELL;
+    }
     state.cops.push({
       x: bx, z: bz,
       angle: Math.atan2(px - bx, pz - bz),
       speed: 0,
       r: 1.9,
-      flash: 0
+      flash: 0,
+      tx: px, tz: pz, lx: px, lz: pz,
+      seen: false, searchT: 0, wanderT: rand(0, 2),
+      leaving: false, leaveT: 0
     });
   }
 
@@ -814,12 +918,25 @@
   window.addEventListener('keydown', function (e) {
     var tag = (e.target && e.target.tagName) || '';
     var typing = tag === 'INPUT' || tag === 'TEXTAREA';
-    if (e.code === 'Escape' && lobbyOpen) { netCloseLobby(); return; }
-    if (!typing && e.code === 'KeyM') { netToggleLobby(); e.preventDefault(); return; }
+    if (e.code === 'Escape') {
+      if (lobbyOpen) { netCloseLobby(); return; }
+      if (pauseMenuOpen) { pauseCloseMenu(); return; }
+    }
+    if (!typing && e.code === 'KeyM' && !e.repeat) {
+      if (pauseMenuOpen) pauseCloseMenu();
+      netToggleLobby();
+      e.preventDefault();
+      return;
+    }
     if (lobbyOpen || typing) return;
+    if (e.code === 'KeyP' && !e.repeat) {
+      pauseToggleMenu();
+      e.preventDefault();
+      return;
+    }
+    if (pauseMenuOpen) return;
     keys[e.code] = true;
     if (e.code === 'KeyE') toggleCar();
-    if (e.code === 'KeyP') state.paused = !state.paused;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(e.code) >= 0) e.preventDefault();
   });
   window.addEventListener('keyup', function (e) { keys[e.code] = false; });
@@ -840,7 +957,7 @@
     camera.lookIdle = 0;
   });
   window.addEventListener('mousedown', function (e) {
-    if (e.button !== 0 || lobbyOpen) return;
+    if (e.button !== 0 || lobbyOpen || pauseMenuOpen || state.paused) return;
     if (e.target !== glc && document.pointerLockElement !== glc) return;
     mouse.down = true;
     if (document.pointerLockElement !== glc && glc.requestPointerLock) {
@@ -855,7 +972,7 @@
   });
   window.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   window.addEventListener('wheel', function (e) {
-    if (lobbyOpen) return;
+    if (lobbyOpen || pauseMenuOpen || state.paused) return;
     camera.dist = clamp(camera.dist + e.deltaY * 0.02, 13, 44);
   }, { passive: true });
 
@@ -1442,6 +1559,11 @@
   function netOpenLobby() {
     var el = $('mpLobby');
     if (!el) return;
+    if (pauseMenuOpen) {
+      pauseMenuOpen = false;
+      var pm = $('pauseMenu');
+      if (pm) pm.classList.add('hidden');
+    }
     if (!lobbyOpen) {
       lobbyOpen = true;
       lobbyWasPaused = state.paused;
@@ -1466,6 +1588,104 @@
   function netToggleLobby() {
     if (lobbyOpen) netCloseLobby();
     else netOpenLobby();
+  }
+
+  /* ---- pause menu / settings ---- */
+  function loadSettings() {
+    try {
+      var raw = localStorage.getItem('gto6_settings');
+      if (!raw) return;
+      var o = JSON.parse(raw);
+      if (o && (o.units === 'mph' || o.units === 'kmh')) settings.units = o.units;
+    } catch (e) {}
+  }
+
+  function saveSettings() {
+    try { localStorage.setItem('gto6_settings', JSON.stringify(settings)); } catch (e) {}
+  }
+
+  function speedText(u) {
+    if (settings.units === 'mph') return Math.round(u * 2.23694) + ' MPH';
+    return Math.round(u * 3.6) + ' KM/H';
+  }
+
+  function pauseSyncUI() {
+    var kmh = $('pauseKmh'), mph = $('pauseMph');
+    if (kmh) kmh.className = settings.units === 'kmh' ? 'active' : '';
+    if (mph) mph.className = settings.units === 'mph' ? 'active' : '';
+
+    var st = $('pauseStats'), P = state.player;
+    if (!st || !P) return;
+    var wanted = state.wanted > 0
+      ? '<span class="' + (state.seen ? 'warn' : '') + '">' + state.wanted + ' STAR' + (state.wanted === 1 ? '' : 'S') + (state.seen ? ' &middot; PURSUIT' : ' &middot; SEARCHING') + '</span>'
+      : 'CLEAR';
+    st.innerHTML =
+      'HEALTH <b>' + Math.round(clamp(P.hp, 0, 100)) + '</b><br>' +
+      'WANTED <b>' + wanted + '</b><br>' +
+      'SPEED <b>' + speedText(P.car ? Math.abs(P.car.speed) : 0) + '</b><br>' +
+      'SCORE <b>$' + Math.round(state.score) + '</b>';
+  }
+
+  function setSpeedUnits(u) {
+    if (u !== 'mph' && u !== 'kmh') return;
+    if (settings.units === u) return;
+    settings.units = u;
+    saveSettings();
+    pauseSyncUI();
+    flash(u === 'mph' ? 'SPEED: MPH' : 'SPEED: KM/H');
+  }
+
+  function pauseOpenMenu() {
+    if (lobbyOpen || pauseMenuOpen) return;
+    pauseMenuOpen = true;
+    state.paused = true;
+    try { document.exitPointerLock(); } catch (e) {}
+    for (var k in keys) delete keys[k];
+    mouse.down = false;
+    var el = $('pauseMenu');
+    if (el) el.classList.remove('hidden');
+    pauseSyncUI();
+  }
+
+  function pauseCloseMenu() {
+    if (!pauseMenuOpen) return;
+    pauseMenuOpen = false;
+    var el = $('pauseMenu');
+    if (el) el.classList.add('hidden');
+    state.paused = lobbyOpen ? true : false;
+    try { glc.focus(); } catch (e) {}
+  }
+
+  function pauseToggleMenu() {
+    if (lobbyOpen) return;
+    if (pauseMenuOpen) pauseCloseMenu();
+    else pauseOpenMenu();
+  }
+
+  function pauseInitUI() {
+    loadSettings();
+
+    var resume = $('pauseResume');
+    if (resume) resume.addEventListener('click', function () { pauseCloseMenu(); });
+
+    var kmh = $('pauseKmh');
+    if (kmh) kmh.addEventListener('click', function () { setSpeedUnits('kmh'); });
+
+    var mph = $('pauseMph');
+    if (mph) mph.addEventListener('click', function () { setSpeedUnits('mph'); });
+
+    var online = $('pauseOnline');
+    if (online) online.addEventListener('click', function () {
+      pauseCloseMenu();
+      netOpenLobby();
+    });
+
+    var menu = $('pauseMenu');
+    if (menu) menu.addEventListener('mousedown', function (e) {
+      if (e.target === menu) pauseCloseMenu();
+    });
+
+    pauseSyncUI();
   }
 
   function netInitUI() {
@@ -1528,6 +1748,57 @@
   /* ============================================================
      UPdates
      ============================================================ */
+  // returns the closing impact speed, or -1 when nothing was hit
+  function collideCarWithObstacle(ox, oz, orad, ovx, ovz) {
+    var P = state.player, C = P && P.car;
+    if (!C || state.busted > 0) return -1;
+    var res = pushCircleOut(C.x, C.z, C.r, ox, oz, orad);
+    if (!res) return -1;
+    if (!hitsBuilding(res.x, C.z, C.r)) C.x = res.x;
+    if (!hitsBuilding(C.x, res.z, C.r)) C.z = res.z;
+    P.x = C.x; P.z = C.z;
+
+    var vx = Math.sin(C.angle) * C.speed;
+    var vz = Math.cos(C.angle) * C.speed;
+    var impact = -((vx - (ovx || 0)) * res.nx + (vz - (ovz || 0)) * res.nz);
+    if (impact > 0) {
+      if (impact > 13 && state.crashCooldown <= 0) {
+        state.crashCooldown = 0.55;
+        var dmg = Math.min(28, (impact - 10) * 0.55);
+        if (dmg > 0) {
+          P.hp -= dmg;
+          addParts(C.x, 1.0, C.z, 1.0, 0.78, 0.32, 8, 12, 0.45);
+          flash('CRASH  -' + Math.round(dmg));
+          if (P.hp <= 0) { P.hp = 0; wasted(); return impact; }
+        }
+      }
+      C.speed *= impact > 5 ? -0.12 : 0.45;
+    }
+    return impact;
+  }
+
+  // on foot: solid bodies push the player out; moving cars can hurt
+  function collideFootWithObstacle(ox, oz, orad, carVx, carVz, canHurt) {
+    var P = state.player;
+    if (!P || P.car || state.busted > 0) return false;
+    var res = pushCircleOut(P.x, P.z, P.r, ox, oz, orad);
+    if (!res) return false;
+    if (!hitsBuilding(res.x, P.z, P.r)) P.x = res.x;
+    if (!hitsBuilding(P.x, res.z, P.r)) P.z = res.z;
+    if (canHurt && state.carHitCooldown <= 0) {
+      var closing = (carVx || 0) * res.nx + (carVz || 0) * res.nz;
+      if (closing > 5) {
+        state.carHitCooldown = 0.9;
+        var dmg = Math.min(20, closing * 0.6);
+        P.hp -= dmg;
+        addParts(P.x, 1.0, P.z, 0.85, 0.2, 0.16, 7, 9, 0.45);
+        flash('HIT BY CAR  -' + Math.round(dmg));
+        if (P.hp <= 0) { P.hp = 0; wasted(); }
+      }
+    }
+    return true;
+  }
+
   function updatePlayer(dt) {
     var P = state.player;
     if (!P || state.busted > 0) return;
@@ -1573,16 +1844,42 @@
       P.x = C.x; P.z = C.z;
       state.moving = Math.abs(C.speed) > 1.2;
 
+      // player car vs traffic
+      for (var ti = 0; ti < state.cars.length; ti++) {
+        var tc = state.cars[ti];
+        var tp = trafficPos(tc);
+        var tvx = tc.stun > 0 ? 0 : Math.sin(tp.yaw) * tc.spd;
+        var tvz = tc.stun > 0 ? 0 : Math.cos(tp.yaw) * tc.spd;
+        var timp = collideCarWithObstacle(tp.x, tp.z, 1.75, tvx, tvz);
+        if (timp > 2.5) tc.stun = Math.max(tc.stun, 0.65);
+      }
+      // parked cars
+      for (var pi = 0; pi < state.parked.length; pi++) {
+        var pk = state.parked[pi];
+        collideCarWithObstacle(pk.x, pk.z, 1.7, 0, 0);
+      }
+      // police cars
+      for (var ci = 0; ci < state.cops.length; ci++) {
+        var cp = state.cops[ci];
+        var cimp = collideCarWithObstacle(cp.x, cp.z, cp.r,
+          Math.sin(cp.angle) * cp.speed, Math.cos(cp.angle) * cp.speed);
+        if (cimp > 3) cp.speed *= 0.3;
+        if (cimp > 9 && state.copCrimeCooldown <= 0) {
+          state.copCrimeCooldown = 2.5;
+          crime(1);
+        }
+      }
+      // remote players and their cars
+      for (var rid in net.clients) {
+        var rc = net.clients[rid];
+        if (rc.busted) continue;
+        collideCarWithObstacle(rc.x, rc.z, rc.car ? 1.8 : 0.9, 0, 0);
+      }
+      if (state.busted > 0) return;
+
       for (var i = 0; i < state.peds.length; i++) {
         var pd = state.peds[i];
         if (!pd.dead && dist2(pd.x, pd.z, C.x, C.z) < 3.1 * 3.1 && Math.abs(C.speed) > 5) killPed(pd);
-      }
-      for (var k = 0; k < state.cops.length; k++) {
-        var cp = state.cops[k];
-        if (dist2(cp.x, cp.z, C.x, C.z) < 4.4 * 4.4) {
-          cp.speed *= 0.2;
-          C.speed *= 0.7;
-        }
       }
     } else {
       var ix = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
@@ -1605,6 +1902,33 @@
         state.moving = true;
       }
     }
+
+    if (!P.car && state.busted <= 0) {
+      // traffic is solid on foot and can run you over
+      for (var ft = 0; ft < state.cars.length; ft++) {
+        var tc2 = state.cars[ft];
+        var tp2 = trafficPos(tc2);
+        var tvx2 = tc2.stun > 0 ? 0 : Math.sin(tp2.yaw) * tc2.spd;
+        var tvz2 = tc2.stun > 0 ? 0 : Math.cos(tp2.yaw) * tc2.spd;
+        if (collideFootWithObstacle(tp2.x, tp2.z, 1.75, tvx2, tvz2, true) && tc2.stun <= 0) {
+          tc2.stun = 0.5;
+        }
+      }
+      for (var fp = 0; fp < state.parked.length; fp++) {
+        var pk2 = state.parked[fp];
+        collideFootWithObstacle(pk2.x, pk2.z, 1.7, 0, 0, false);
+      }
+      for (var fc = 0; fc < state.cops.length; fc++) {
+        var cp2 = state.cops[fc];
+        collideFootWithObstacle(cp2.x, cp2.z, cp2.r,
+          Math.sin(cp2.angle) * cp2.speed, Math.cos(cp2.angle) * cp2.speed, true);
+      }
+      for (var rid2 in net.clients) {
+        var rc2 = net.clients[rid2];
+        if (rc2.busted) continue;
+        collideFootWithObstacle(rc2.x, rc2.z, rc2.car ? 1.8 : 0.7, 0, 0, false);
+      }
+    }
   }
 
   function updateTraffic(dt) {
@@ -1614,22 +1938,26 @@
 
     for (var n = state.cars.length - 1; n >= 0; n--) {
       var c = state.cars[n];
-      c.t += (c.spd * dt) / CELL;
-      if (c.t >= 1) {
-        c.t -= 1;
-        var odi = c.ni - c.i, odj = c.nj - c.j;
-        c.i = c.ni; c.j = c.nj;
-        var opts = [];
-        var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-        for (var d = 0; d < 4; d++) {
-          var ax = dirs[d][0], ay = dirs[d][1];
-          if (ax === -odi && ay === -odj) continue;
-          opts.push(dirs[d]);
+      if (c.stun > 0) {
+        c.stun = Math.max(0, c.stun - dt);
+      } else {
+        c.t += (c.spd * dt) / CELL;
+        if (c.t >= 1) {
+          c.t -= 1;
+          var odi = c.ni - c.i, odj = c.nj - c.j;
+          c.i = c.ni; c.j = c.nj;
+          var opts = [];
+          var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+          for (var d = 0; d < 4; d++) {
+            var ax = dirs[d][0], ay = dirs[d][1];
+            if (ax === -odi && ay === -odj) continue;
+            opts.push(dirs[d]);
+          }
+          var nd = pick(opts);
+          c.ni = c.i + nd[0];
+          c.nj = c.j + nd[1];
+          c.t = clamp(c.t, 0, 0.99);
         }
-        var nd = pick(opts);
-        c.ni = c.i + nd[0];
-        c.nj = c.j + nd[1];
-        c.t = clamp(c.t, 0, 0.99);
       }
       var pp = trafficPos(c);
       if (dist2(pp.x, pp.z, px, pz) > 470 * 470) state.cars.splice(n, 1);
@@ -1674,31 +2002,78 @@
     while (state.peds.length < 70) state.peds.push(makePed());
   }
 
+  function copCanSee(c, tx, tz) {
+    var dx = tx - c.x, dz = tz - c.z;
+    var d2 = dx * dx + dz * dz;
+    var range = 155 + state.wanted * 12;
+    if (d2 > range * range) return false;
+    var d = Math.sqrt(d2) || 1;
+    if (d > 7) {
+      var fx = Math.sin(c.angle), fz = Math.cos(c.angle);
+      if ((dx * fx + dz * fz) / d < 0.22) return false; // ~155 degree vision cone
+    }
+    return lineOfSight(c.x, c.z, tx, tz);
+  }
+
   function updateCops(dt) {
     var P = state.player;
     var tx = P.car ? P.car.x : P.x;
     var tz = P.car ? P.car.z : P.z;
-    var maxS = 21 + state.wanted * 1.6;
+    var maxS = 21 + state.wanted * 2.6;
+    state.seen = false;
 
     for (var i = state.cops.length - 1; i >= 0; i--) {
       var c = state.cops[i];
       c.flash += dt;
 
-      var want = Math.atan2(tx - c.x, tz - c.z);
-      c.angle = angNorm(c.angle + clamp(angNorm(want - c.angle), -2.4 * dt, 2.4 * dt));
+      if (c.leaving) {
+        c.leaveT += dt;
+        var away = Math.atan2(c.x - tx, c.z - tz);
+        c.angle = angNorm(c.angle + clamp(angNorm(away - c.angle), -1.8 * dt, 1.8 * dt));
+        c.speed = lerp(c.speed, 17, 1 - Math.exp(-1.5 * dt));
+        moveCircle(c, Math.sin(c.angle) * c.speed * dt, Math.cos(c.angle) * c.speed * dt, c.r);
+        if (c.leaveT > 9 || dist2(c.x, c.z, tx, tz) > 700 * 700) state.cops.splice(i, 1);
+        continue;
+      }
+
+      var canSee = copCanSee(c, tx, tz);
+      c.seen = canSee;
+      if (canSee) {
+        state.seen = true;
+        c.tx = tx; c.tz = tz;
+        c.lx = tx; c.lz = tz;
+        c.searchT = 0;
+        c.wanderT = 0;
+      } else {
+        c.searchT += dt;
+        if (dist2(c.x, c.z, c.tx, c.tz) < 14 * 14) {
+          c.wanderT -= dt;
+          if (c.wanderT <= 0) {
+            c.wanderT = 2.2 + Math.random() * 2.2;
+            var sa = Math.random() * TAU, sr = 25 + Math.random() * 70;
+            c.tx = c.lx + Math.cos(sa) * sr;
+            c.tz = c.lz + Math.sin(sa) * sr;
+          }
+        }
+      }
+
+      var want = Math.atan2(c.tx - c.x, c.tz - c.z);
+      c.angle = angNorm(c.angle + clamp(angNorm(want - c.angle), -2.6 * dt, 2.6 * dt));
 
       var d = Math.sqrt(dist2(c.x, c.z, tx, tz));
-      var targetS = d > 45 ? maxS : maxS * 0.7;
-      c.speed = lerp(c.speed, targetS, 1 - Math.exp(-2.0 * dt));
+      var targetS = canSee ? (d > 45 ? maxS : maxS * 0.72) : maxS * 0.8;
+      c.speed = lerp(c.speed, targetS, 1 - Math.exp(-1.9 * dt));
 
       var blocked = moveCircle(c, Math.sin(c.angle) * c.speed * dt, Math.cos(c.angle) * c.speed * dt, c.r);
       if (blocked) {
-        c.angle += rand(0.5, 1.4) * (Math.random() < 0.5 ? 1 : -1);
-        c.speed *= 0.4;
+        c.angle += rand(0.4, 1.2) * (Math.random() < 0.5 ? 1 : -1);
+        c.speed *= 0.35;
+        c.tx = c.lx + rand(-40, 40);
+        c.tz = c.lz + rand(-40, 40);
       }
 
-      if (state.busted <= 0 && dist2(c.x, c.z, tx, tz) < 4.4 * 4.4) busted();
-      if (dist2(c.x, c.z, tx, tz) > 800 * 800) state.cops.splice(i, 1);
+      if (state.busted <= 0 && dist2(c.x, c.z, tx, tz) < 4.0 * 4.0 && lineOfSight(c.x, c.z, tx, tz)) busted();
+      if (d > 950) state.cops.splice(i, 1);
     }
   }
 
@@ -1773,25 +2148,47 @@
     if (state.busted > 0) return;
 
     if (state.wanted > 0) {
-      state.heat -= dt;
-      if (state.heat <= 0) {
-        state.wanted--;
-        state.heat = 14;
-        state.copRemoveTimer = 1.0;
-        if (state.wanted === 0) flash('YOU LOST THE COPS');
+      if (state.seen) {
+        // cops have eyes on you: the countdown never runs
+        state.heat = Math.max(state.heat, heatForWanted(state.wanted));
+      } else {
+        state.heat -= dt;
+        if (state.heat <= 0) {
+          state.wanted--;
+          state.heat = state.wanted > 0 ? heatForWanted(state.wanted) : 0;
+          state.copRemoveTimer = 0.8;
+          flash(state.wanted === 0 ? 'YOU LOST THE COPS' : 'COPS LOSING TRACK');
+        }
       }
+    } else {
+      state.heat = 0;
+    }
+
+    var active = 0;
+    for (var i = 0; i < state.cops.length; i++) {
+      if (!state.cops[i].leaving) active++;
     }
 
     state.copCooldown -= dt;
-    if (state.wanted > 0 && state.cops.length < state.wanted && state.copCooldown <= 0) {
+    if (state.wanted > 0 && active < state.wanted && state.copCooldown <= 0) {
       spawnCop();
-      state.copCooldown = 1.6;
+      state.copCooldown = Math.max(0.55, 1.8 - state.wanted * 0.2);
     }
-    if (state.cops.length > state.wanted) {
+
+    if (active > state.wanted) {
       state.copRemoveTimer -= dt;
       if (state.copRemoveTimer <= 0) {
-        state.cops.pop();
-        state.copRemoveTimer = 1.4;
+        state.copRemoveTimer = 1.2;
+        var idx = -1, far = -1;
+        var P = state.player;
+        var px = P.car ? P.car.x : P.x;
+        var pz = P.car ? P.car.z : P.z;
+        for (var j = 0; j < state.cops.length; j++) {
+          if (state.cops[j].leaving) continue;
+          var dc = dist2(state.cops[j].x, state.cops[j].z, px, pz);
+          if (dc > far) { far = dc; idx = j; }
+        }
+        if (idx >= 0) state.cops[idx].leaving = true;
       }
     }
   }
@@ -1851,6 +2248,9 @@
     }
 
     state.shootCooldown = Math.max(0, state.shootCooldown - dt);
+    state.crashCooldown = Math.max(0, state.crashCooldown - dt);
+    state.carHitCooldown = Math.max(0, state.carHitCooldown - dt);
+    state.copCrimeCooldown = Math.max(0, state.copCrimeCooldown - dt);
     state.msgT = Math.max(0, state.msgT - dt);
     state.hintT += dt;
 
@@ -2138,7 +2538,7 @@
       var cx = 30 + i * 30, cy = 66;
       starPath(g, cx, cy, 12);
       if (i < state.wanted) {
-        g.fillStyle = state.heat < 5 && state.heat > 0 ? '#ffcf3f' : '#ffd400';
+        g.fillStyle = state.seen && Math.sin(state.t * 9) > 0 ? '#fff1a8' : '#ffd400';
         g.fill();
         g.strokeStyle = 'rgba(0,0,0,0.6)';
         g.lineWidth = 1.5;
@@ -2150,6 +2550,17 @@
         g.lineWidth = 1.5;
         g.stroke();
       }
+    }
+
+    // pursuit state
+    if (state.wanted > 0) {
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.font = '800 11px ui-monospace, Consolas, monospace';
+      g.globalAlpha = state.seen ? 1 : (Math.sin(state.t * 5) > -0.2 ? 1 : 0.4);
+      g.fillStyle = state.seen ? '#ff5b4d' : '#ffcf3f';
+      g.fillText(state.seen ? 'PURSUIT' : 'SEARCHING', 22, 92);
+      g.globalAlpha = 1;
     }
 
     // money
@@ -2167,13 +2578,14 @@
 
     // speed
     if (P.car) {
+      var shown = Math.abs(P.car.speed) * (settings.units === 'mph' ? 2.23694 : 3.6);
       g.textAlign = 'right';
       g.font = '800 34px ui-monospace, Consolas, monospace';
       g.fillStyle = 'rgba(255,255,255,0.92)';
-      g.fillText(String(Math.round(Math.abs(P.car.speed) * 3.6)), W - 78, H - 34);
+      g.fillText(String(Math.round(shown)), W - 78, H - 34);
       g.font = '700 13px ui-monospace, Consolas, monospace';
       g.fillStyle = 'rgba(255,255,255,0.5)';
-      g.fillText('KM/H', W - 18, H - 32);
+      g.fillText(settings.units === 'mph' ? 'MPH' : 'KM/H', W - 18, H - 32);
     }
 
     // jack prompt
@@ -2274,20 +2686,7 @@
       g.textBaseline = 'alphabetic';
     }
 
-    // paused
-    if (state.paused) {
-      g.fillStyle = 'rgba(0,0,0,0.6)';
-      g.fillRect(0, 0, W, H);
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.font = '900 48px ui-monospace, Consolas, monospace';
-      g.fillStyle = '#ffffff';
-      g.fillText('PAUSED', W / 2, H / 2);
-      g.font = '700 16px ui-monospace, Consolas, monospace';
-      g.fillStyle = 'rgba(255,255,255,0.6)';
-      g.fillText('press P to resume', W / 2, H / 2 + 44);
-      g.textBaseline = 'alphabetic';
-    }
+    // paused overlay is a DOM panel (#pauseMenu)
 
     // title
     if (state.t < 4.6) {
@@ -2346,13 +2745,16 @@
      ============================================================ */
   resize();
   resetWorld();
+  loadSettings();
   netInitUI();
+  pauseInitUI();
 
   window.__gta = {
     state: state,
     camera: camera,
     chunks: chunks,
     keys: keys,
+    settings: settings,
     crime: crime,
     spawnCop: spawnCop,
     trafficPos: trafficPos,
@@ -2362,6 +2764,23 @@
     addParts: addParts,
     shoot: shoot,
     toggleCar: toggleCar,
+    update: update,
+    updatePlayer: updatePlayer,
+    updateTraffic: updateTraffic,
+    updateCops: updateCops,
+    updateWanted: updateWanted,
+    collideCarWithObstacle: collideCarWithObstacle,
+    collideFootWithObstacle: collideFootWithObstacle,
+    pushCircleOut: pushCircleOut,
+    lineOfSight: lineOfSight,
+    copCanSee: copCanSee,
+    speedText: speedText,
+    pauseOpenMenu: pauseOpenMenu,
+    pauseCloseMenu: pauseCloseMenu,
+    pauseToggleMenu: pauseToggleMenu,
+    pauseSyncUI: pauseSyncUI,
+    setSpeedUnits: setSpeedUnits,
+    isPauseMenuOpen: function () { return pauseMenuOpen; },
     net: net,
     netHost: netHost,
     netJoin: netJoin,
