@@ -73,6 +73,7 @@ struct Net::Impl : std::enable_shared_from_this<Net::Impl> {
     std::shared_ptr<rtc::PeerConnection> pc;
     std::shared_ptr<rtc::DataChannel> channel;
     bool connected = false;
+    bool verified = false;  // host: passed the version handshake
   };
 
   mutable std::recursive_mutex mutex;
@@ -570,7 +571,8 @@ bool Net::broadcastExcept(uint32_t except, const void* data, size_t len) {
     if (impl_->role != NetRole::Host) return false;
     for (const auto& pair : impl_->links) {
       const auto& link = pair.second;
-      if (link->connected && link->id != except && link->channel) channels.push_back(link->channel);
+      if (link->connected && link->verified && link->id != except && link->channel)
+        channels.push_back(link->channel);
     }
   }
   rtc::binary message(len);
@@ -582,6 +584,57 @@ bool Net::broadcastExcept(uint32_t except, const void* data, size_t len) {
   return sent;
 #else
   (void)except; (void)data; (void)len;
+  return false;
+#endif
+}
+
+bool Net::setVerified(uint32_t peer) {
+#if GTA6_ENABLE_NETWORK
+  std::lock_guard<std::recursive_mutex> lock(impl_->mutex);
+  if (impl_->role != NetRole::Host) return false;
+  for (const auto& pair : impl_->links) {
+    if (pair.second->id == peer && pair.second->connected) {
+      pair.second->verified = true;
+      return true;
+    }
+  }
+  return false;
+#else
+  (void)peer;
+  return false;
+#endif
+}
+
+bool Net::isVerified(uint32_t peer) const {
+#if GTA6_ENABLE_NETWORK
+  std::lock_guard<std::recursive_mutex> lock(impl_->mutex);
+  for (const auto& pair : impl_->links) {
+    if (pair.second->id == peer) return pair.second->verified;
+  }
+  return false;
+#else
+  (void)peer;
+  return false;
+#endif
+}
+
+bool Net::disconnect(uint32_t peer) {
+#if GTA6_ENABLE_NETWORK
+  std::string peerId;
+  {
+    std::lock_guard<std::recursive_mutex> lock(impl_->mutex);
+    for (const auto& pair : impl_->links) {
+      if (pair.second->id == peer) {
+        peerId = pair.first;
+        break;
+      }
+    }
+  }
+  if (peerId.empty()) return false;
+  impl_->dropLink(peerId, "Removed by host");
+  return true;
+#else
+  (void)peer;
   return false;
 #endif
 }

@@ -15,6 +15,15 @@ constexpr float NET_WORLD_RANGE = 320.0f;
 constexpr float NET_COP_RANGE = 520.0f;
 constexpr int NET_MAX_PLAYERS = 8;
 
+// Version handshake. Bump NET_PROTOCOL_VERSION whenever a packet type or layout
+// changes in a way older builds cannot read. Builds from before the handshake
+// (v1.1.0 and earlier) send no version message and are refused by the host.
+constexpr uint8_t NET_PROTOCOL_VERSION = 2;
+constexpr float NET_HANDSHAKE_TIMEOUT = 5.0f;
+inline bool netProtocolAccepted(uint8_t peerProtocol) {
+  return peerProtocol == NET_PROTOCOL_VERSION;
+}
+
 enum class NetRole { Off, Host, Guest };
 
 struct NetEvent {
@@ -160,6 +169,13 @@ class Net {
   bool broadcastExcept(uint32_t peer, const void* data, size_t len);
   bool sendTo(uint32_t peer, const void* data, size_t len);
   bool sendToHost(const void* data, size_t len);
+
+  // Host only. A verified peer receives broadcasts; an unverified one receives
+  // only direct messages until it passes the version handshake.
+  bool setVerified(uint32_t peer);
+  bool isVerified(uint32_t peer) const;
+  // Host only. Closes the connection to one peer.
+  bool disconnect(uint32_t peer);
 
   std::string lastError;
 

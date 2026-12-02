@@ -12,6 +12,7 @@
 #include "game/net.h"
 #include "game/profanity.h"
 #include "game/stats.h"
+#include "game/version.h"
 #include "game/world.h"
 
 using namespace g6;
@@ -267,6 +268,13 @@ void prepareConfigDir() {
 #endif
 }
 
+void testVersion() {
+  check("game version is 1.1.1", std::string(GAME_VERSION) == "1.1.1");
+  check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
+  check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
+  check("protocol 0 is refused", !netProtocolAccepted(0));
+}
+
 }  // namespace
 
 int main() {
@@ -280,6 +288,7 @@ int main() {
   testSerialisation();
   testStats();
   testGame();
+  testVersion();
 
   std::printf("-------------\n%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

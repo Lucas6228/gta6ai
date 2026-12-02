@@ -9,6 +9,7 @@
 #include <rlgl.h>
 
 #include "audio/radio.h"
+#include "game/version.h"
 #include "game/game.h"
 #include "render/renderer.h"
 #include "render/ui.h"
@@ -64,7 +65,7 @@ int runGame(int argc, char** argv) {
       return 0;
     }
     if (std::strcmp(argv[i], "--version") == 0) {
-      std::puts("gta6 native 1.0.0");
+      std::puts(("gta6 native " + std::string(GAME_VERSION)).c_str());
       return 0;
     }
     if (std::strcmp(argv[i], "--smoke") == 0) {

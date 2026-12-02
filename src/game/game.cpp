@@ -1,4 +1,5 @@
 #include "game/game.h"
+#include "game/version.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1484,8 +1485,37 @@ void Game::updateNet(float dt) {
   if (!net.online()) {
     netSend.sendAccum = 0.0f;
     netSend.worldAccum = 0.0f;
+    netPendingAge.clear();
+    netAccepted = false;
+    netHelloSent = false;
+    netHelloAge = 0.0f;
     return;
   }
+
+  // Version handshake timeouts. A peer that never sends a version message is an
+  // older build and is removed. A guest whose host never answers is told why.
+  if (net.hosting()) {
+    for (auto it = netPendingAge.begin(); it != netPendingAge.end();) {
+      it->second += dt;
+      if (it->second > NET_HANDSHAKE_TIMEOUT) {
+        uint32_t id = it->first;
+        it = netPendingAge.erase(it);
+        flash("PLAYER REMOVED: OUTDATED GAME");
+        net.disconnect(id);
+      } else {
+        ++it;
+      }
+    }
+  }
+  if (net.guest() && netHelloSent) {
+    netHelloAge += dt;
+    if (netHelloAge > NET_HANDSHAKE_TIMEOUT) {
+      rejectJoin("Host did not answer. Both players need v" + std::string(GAME_VERSION) + ".");
+      return;
+    }
+  }
+  // A guest sends nothing and applies nothing until the host has accepted it.
+  if (net.guest() && !netAccepted) return;
 
   netSend.sendAccum += dt;
   if (netSend.sendAccum >= 1.0f / NET_HZ) {
@@ -1813,6 +1843,49 @@ void Game::netExitWorld() {
   s.bullets.clear();
 }
 
+void Game::admitPeer(uint32_t peer) {
+  netStatus = "hosting - " + std::to_string(net.clientCount()) + " joined";
+  flash("PLAYER JOINED");
+  ByteWriter welcome;
+  welcome.u8('i');
+  welcome.u32(peer);
+  net.sendTo(peer, welcome.data().data(), welcome.size());
+  sendState();
+  sendWorld(peer);
+
+  float px = s.inCar ? s.car.x : s.player.x;
+  float pz = s.inCar ? s.car.z : s.player.z;
+  float wx = px + 5.0f, wz = pz + 5.0f;
+  for (int i = 0; i < 16; i++) {
+    float a = i * 0.8f, rr = 5.0f + i * 0.9f;
+    float x = px + std::cos(a) * rr, z = pz + std::sin(a) * rr;
+    if (!world.hitsBuilding(x, z, 0.9f)) {
+      wx = x;
+      wz = z;
+      break;
+    }
+  }
+  ByteWriter warp;
+  warp.u8('p');
+  warp.f32(wx);
+  warp.f32(wz);
+  net.sendTo(peer, warp.data().data(), warp.size());
+}
+
+void Game::rejectJoin(const std::string& message) {
+  net.stop();
+  netExitWorld();
+  remotes.clear();
+  connecting = false;
+  selfId = 0;
+  netAccepted = false;
+  netHelloSent = false;
+  anti.wasOnline = false;
+  netStatus = message;
+  lobbyRequested = true;
+  flash("JOIN REJECTED");
+}
+
 void Game::netPoll() {
   std::vector<NetEvent> events = net.poll();
   for (const NetEvent& e : events) handleNetEvent(e);
@@ -1837,40 +1910,21 @@ void Game::handleNetEvent(const NetEvent& e) {
     lobbyRequested = true;
   } else if (e.kind == NetEvent::Connected) {
     if (net.hosting()) {
+      // Nothing is sent to this peer until it proves its version (see 'V').
+      netPendingAge[e.peer] = 0.0f;
       netStatus = "hosting - " + std::to_string(net.clientCount()) + " joined";
-      flash("PLAYER JOINED");
-      ByteWriter welcome;
-      welcome.u8('i');
-      welcome.u32(e.peer);
-      net.sendTo(e.peer, welcome.data().data(), welcome.size());
-      sendState();
-      sendWorld(e.peer);
-
-      float px = s.inCar ? s.car.x : s.player.x;
-      float pz = s.inCar ? s.car.z : s.player.z;
-      float wx = px + 5.0f, wz = pz + 5.0f;
-      for (int i = 0; i < 16; i++) {
-        float a = i * 0.8f, rr = 5.0f + i * 0.9f;
-        float x = px + std::cos(a) * rr, z = pz + std::sin(a) * rr;
-        if (!world.hitsBuilding(x, z, 0.9f)) {
-          wx = x;
-          wz = z;
-          break;
-        }
-      }
-      ByteWriter warp;
-      warp.u8('p');
-      warp.f32(wx);
-      warp.f32(wz);
-      net.sendTo(e.peer, warp.data().data(), warp.size());
     } else if (net.guest()) {
-      connecting = false;
-      closeLobbyRequested = true;
-      netStatus = "connected";
-      sendState();
-      flash("JOINED ROOM");
+      netHelloSent = true;
+      netHelloAge = 0.0f;
+      netStatus = "checking game version...";
+      ByteWriter hello;
+      hello.u8('V');
+      hello.u8(NET_PROTOCOL_VERSION);
+      hello.str(GAME_VERSION);
+      net.sendToHost(hello.data().data(), hello.size());
     }
   } else if (e.kind == NetEvent::Disconnected) {
+    if (net.hosting()) netPendingAge.erase(e.peer);
     for (size_t i = remotes.size(); i-- > 0;) {
       if (remotes[i].id == e.peer) remotes.erase(remotes.begin() + (long)i);
     }
@@ -1899,6 +1953,62 @@ void Game::handleNetMessage(uint32_t peer, const std::vector<uint8_t>& packet) {
   if (packet.empty()) return;
   uint8_t type = packet[0];
   ByteReader r(packet.data() + 1, packet.size() - 1);
+
+  // Version gate. Until the handshake passes, the host accepts only a version
+  // message from a peer, and a guest accepts only the host's answer.
+  if (net.hosting() && type != 'V' && !net.isVerified(peer)) return;
+  if (net.guest() && !netAccepted && type != 'A' && type != 'X') return;
+
+  if (type == 'V') {
+    if (!net.hosting() || net.isVerified(peer)) return;
+    uint8_t protocol = r.u8();
+    std::string version = r.str();
+    if (!r.ok()) return;
+    netPendingAge.erase(peer);
+    if (!netProtocolAccepted(protocol)) {
+      ByteWriter no;
+      no.u8('X');
+      no.str("This room runs v" + std::string(GAME_VERSION) + ". You have v" +
+             version.substr(0, 20) + ". Update to join.");
+      net.sendTo(peer, no.data().data(), no.size());
+      flash("PLAYER REJECTED: WRONG VERSION");
+      net.disconnect(peer);
+      return;
+    }
+    net.setVerified(peer);
+    ByteWriter yes;
+    yes.u8('A');
+    yes.u8(NET_PROTOCOL_VERSION);
+    yes.str(GAME_VERSION);
+    net.sendTo(peer, yes.data().data(), yes.size());
+    admitPeer(peer);
+    return;
+  }
+
+  if (type == 'A') {
+    if (!net.guest() || netAccepted) return;
+    uint8_t protocol = r.u8();
+    if (!r.ok() || !netProtocolAccepted(protocol)) {
+      rejectJoin("Host runs a different game version. Both players need v" +
+                 std::string(GAME_VERSION) + ".");
+      return;
+    }
+    netAccepted = true;
+    netHelloSent = false;
+    connecting = false;
+    closeLobbyRequested = true;
+    netStatus = "connected";
+    sendState();
+    flash("JOINED ROOM");
+    return;
+  }
+
+  if (type == 'X') {
+    if (!net.guest()) return;
+    std::string reason = r.str();
+    rejectJoin(r.ok() && !reason.empty() ? reason : std::string("The host refused the connection."));
+    return;
+  }
 
   if (type == 's') {
     uint32_t wireFrom = r.u32();

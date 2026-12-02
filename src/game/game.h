@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <random>
 #include <string>
 #include <utility>
@@ -273,6 +274,10 @@ class Game {
   bool closeLobbyRequested = false;
   bool antiJustBanned = false;
   bool connecting = false;
+  bool netAccepted = false;   // guest: the host has accepted our game version
+  bool netHelloSent = false;  // guest: our version message is waiting for an answer
+  float netHelloAge = 0.0f;
+  std::map<uint32_t, float> netPendingAge;  // host: connected peers without a version yet
   uint32_t selfId = 0;
   int radioStation = 0;
 
@@ -313,6 +318,8 @@ class Game {
   void damageTrafficCar(size_t index, float amount, bool byPlayer);
   void explodeCar(float x, float z);
   void flash(const std::string& msg);
+  void admitPeer(uint32_t peer);
+  void rejectJoin(const std::string& message);
 
   void updateNet(float dt);
   void handleNetEvent(const NetEvent& e);
