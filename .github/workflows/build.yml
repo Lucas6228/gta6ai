@@ -17,9 +17,11 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            archive: windows-x64.zip
+            artifact: gta6-windows-x64
+            binary: build/Release/gta6.exe
           - os: ubuntu-24.04
-            archive: linux-x64.tar.gz
+            artifact: gta6-linux-x64
+            binary: build/gta6
 
     steps:
       - uses: actions/checkout@v4
@@ -51,19 +53,12 @@ jobs:
         continue-on-error: true
         run: ctest --test-dir build -C Release --output-on-failure
 
-      - name: Package Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Compress-Archive -Path build/Release/gta6.exe -DestinationPath ${{ matrix.archive }}
-
-      - name: Package Linux
-        if: runner.os == 'Linux'
-        run: cmake -E tar czf "${{ matrix.archive }}" --format=gnutar build/gta6
-
+      # Upload the program itself. GitHub zips the artifact automatically, so
+      # there is only one archive to extract.
       - name: Upload game
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: gta6-${{ matrix.archive }}
-          path: ${{ matrix.archive }}
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.binary }}
           if-no-files-found: error
