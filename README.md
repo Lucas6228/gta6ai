@@ -30,6 +30,23 @@ Single-player works immediately. Online play needs the server (or any HTTPS host
 
 ---
 
+## Publish on GitHub Pages
+
+The game files are at the repository root, so publishing is two steps:
+
+1. In the repo: **Settings → Pages → Build and deployment**
+   - **Source:** Deploy from a branch
+   - **Branch:** `main`, folder `/ (root)` → **Save**
+2. Wait for the deployment, then open:
+
+```
+https://lucas6228.github.io/gta6ai/3d.html
+```
+
+No API keys, accounts, database, or backend are required. HTTPS matters: browsers
+only allow WebRTC / pointer lock on secure origins (GitHub Pages provides HTTPS).
+
+---
 
 ## Online multiplayer
 
@@ -44,10 +61,28 @@ Details:
 - Up to **8 players** total (host + 7 guests).
 - The **host relays** all traffic. If the host leaves or closes the tab, the room ends.
 - New guests spawn next to the host, so you can find each other on the infinite map.
-- **Synced:** player and car positions, health, shots / PvP damage.
-- **Local to each player:** traffic, pedestrians, police, crimes and wanted level,
-  particles and blood stains. Car and player collisions are resolved locally too,
-  using the synced remote positions.
+- **Synced:** player and car positions, health, shots / PvP damage, **traffic, and
+  police cars**. The host simulates traffic and cops and broadcasts snapshots ~7×
+  per second; guests render the same cars and cruisers, smoothly interpolated.
+- **Host-authoritative police:** a guest's crimes and wanted level are sent to the
+  host, which spawns cruisers near that guest and targets them. Guests still handle
+  their own wanted countdown, busted checks and HUD locally.
+- **Local to each player:** pedestrians, parked cars, particles, blood stains and
+  score. Car and player collisions are resolved locally against the synced positions,
+  so bumps feel instant; hard impacts still damage you.
+- **Text chat:** press `T`, type, press `Enter`. Messages are masked locally, sent
+  cleaned, re-checked by the host, and re-checked again on every recipient. `ESC`
+  cancels. The last few lines stay on screen for 14 seconds.
+- **Anti-cheat:** online rooms reject known cheat panels and watch for impossible
+  state (teleporting, invalid health, impossible speed, impossible wanted jumps,
+  and money gained faster than the game allows). A detection disconnects the room
+  and blocks that browser from online play for **5 minutes** (stored in
+  `localStorage` as `gto6_online_block`). The separate cheat userscript also
+  disables every action while online.
+- **Player names are filtered.** Names are checked in the lobby, in storage, on the
+  wire, and when displayed above remote players. Profanity is masked with `*`
+  (e.g. `fuck` → `****`) and common leetspeak / separator tricks are normalized.
+  Chat uses the same filter, word by word.
 - The world is deterministic from chunk coordinates, so every player sees the same city.
 - PeerJS's free public signaling service is best-effort. A strict/symmetric NAT can
   prevent a direct connection (no TURN relay is bundled); try another network or a
@@ -64,13 +99,37 @@ Details:
 | Left click | Shoot |
 | `E` | Enter / exit vehicle |
 | `Shift` | Sprint |
+| `Space` | Handbrake (in a car) |
+| `T` | Text chat |
+| `R` | Cycle radio station |
 | Mouse wheel | Camera distance |
 | `M` | Open / close online panel |
 | `P` | Pause menu (resume, online, speed units) |
-| `ESC` | Close pause / online panel, release mouse |
+| `ESC` | Close chat / pause / online panel, release mouse |
 
 The pause menu also has a **SPEED UNITS** setting: **KM/H** or **MPH**. The HUD
 speedometer converts automatically and the choice is saved in `localStorage`.
+
+### Controller
+
+| Input | Action |
+| --- | --- |
+| Left stick | Move / steer |
+| Right stick | Look |
+| `RT` | Shoot |
+| `A` | Enter / exit vehicle |
+| `B` or `LT` | Sprint on foot / handbrake in a car |
+| `Y` | Cycle radio |
+| `X` | Text chat |
+
+Plug in the controller before or during play; the game polls it every frame and
+shows `CONTROLLER CONNECTED` when it appears.
+
+### Mobile / touch
+
+On a touch screen the game shows an on-screen stick, a look area, and buttons for
+run, car, radio, chat and fire. Dragging the look area rotates the camera; dragging
+the stick moves the player. The HUD and online/chat bars move above the controls.
 
 ---
 
@@ -95,6 +154,51 @@ speedometer converts automatically and the choice is saved in `localStorage`.
   nearby while the wanted meter only decays when nobody can see you.
 - Losing all stars makes surviving cops **leave the area** instead of vanishing.
 - Committing another crime while police are searching re-alerts them immediately.
+
+### Driving and vehicles
+
+- Throttle, braking and reverse are separate: `W` accelerates and `S` brakes while
+  moving forward, then reverses once stopped.
+- Speed-sensitive steering makes fast cars less twitchy; the handbrake
+  (`Space` / `LT` / gamepad `B`) scrubs speed and tightens turns.
+- Cars have four visible wheels; the front pair turns with the steering input.
+- Player cars and traffic cars take collision, ram and bullet damage. Damaged cars
+  smoke, badly damaged cars catch fire, and a wreck explodes and disappears.
+  Guests forward their damage to the host so co-op stays consistent.
+
+### Ragdolls and destruction
+
+- Dead pedestrians and a wasted player leave a short-lived ragdoll made of six
+  loose boxes with gravity, bounce and spin, capped at 24 simultaneous ragdolls.
+- Car destruction is deliberately non-physical: hits reduce `hp`, then produce
+  sparks, smoke, fire, an explosion and removal. No soft-body simulation.
+
+### Radio
+
+- Three built-in procedural stations (**SYNTH**, **ROCK**, **CHILL**) plus **OFF**
+  are generated with WebAudio, so there are no audio files to load.
+- `R`, gamepad `Y`, or the touch **RADIO** button cycles stations; the HUD shows
+  the current one.
+
+### Stats and playtime
+
+- `gto6_stats` in `localStorage` stores **playtime**, **money** and **best money**.
+- Playtime is counted internally and saved every 5 seconds, when the tab is
+  hidden, and when the page unloads. The pause menu shows it.
+- Saves from before this system, or saves with **0 seconds played**, are reset to a
+  clean profile. Money from a valid save is restored into the score.
+
+### Anti-cheat
+
+- Online joining/hosting is refused when a known cheat panel is present or when
+  the browser is inside an active 5-minute block.
+- While online, the game watches health, position, car speed, wanted level and
+  money rate. An impossible value disconnects the room, rolls the score back to the
+  last valid value, and writes `gto6_online_block`.
+- A blocked lobby shows a live `m:ss` countdown; the block expires automatically.
+- The cheat userscript is single-player only. Its panel shows
+  `ONLINE — CHEATS OFF` and every action returns early while connected, so cheats
+  cannot change co-op traffic, police, money, health or position.
 
 ---
 

@@ -79,6 +79,41 @@
   #pauseResume { width:100%; background:#e0b13c; color:#161616; border-color:#e0b13c; }
   #pauseResume:hover { background:#f2c65c; }
   #pauseOnline { width:100%; margin-top:8px; }
+
+  /* ---- text chat ---- */
+  #chatWrap { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); z-index:18; width:min(560px,86vw); }
+  #chatInput {
+    width:100%; background:rgba(6,8,10,.88); color:#fff;
+    border:1px solid rgba(255,255,255,.35); border-radius:7px;
+    padding:10px 12px; font:700 13px ui-monospace, Consolas, monospace;
+    letter-spacing:.04em; outline:none; box-shadow:0 8px 30px rgba(0,0,0,.55);
+  }
+  #chatInput::placeholder { color:#78828b; }
+  #chatHint { margin-top:6px; text-align:center; color:#8b949d; font:11px ui-monospace, Consolas, monospace; }
+
+  /* ---- touch controls ---- */
+  #touch { position:fixed; inset:0; z-index:12; pointer-events:none; touch-action:none; }
+  #touchStick {
+    position:absolute; left:20px; bottom:22px; width:132px; height:132px; border-radius:50%;
+    background:rgba(255,255,255,.08); border:2px solid rgba(255,255,255,.22);
+    pointer-events:auto; touch-action:none;
+  }
+  #touchKnob {
+    position:absolute; left:50%; top:50%; width:56px; height:56px; margin:-28px 0 0 -28px;
+    border-radius:50%; background:rgba(255,255,255,.32); border:1px solid rgba(255,255,255,.5);
+  }
+  #touchLook { position:absolute; right:0; top:0; width:58%; height:100%; pointer-events:auto; touch-action:none; }
+  #touchBtns { position:absolute; right:18px; bottom:22px; display:flex; flex-wrap:wrap; gap:8px; width:184px; justify-content:flex-end; pointer-events:none; }
+  #touchBtns button {
+    pointer-events:auto; touch-action:none; border-radius:50%;
+    width:58px; height:58px; font:800 10px ui-monospace, Consolas, monospace;
+    color:#fff; background:rgba(18,22,27,.72); border:1px solid rgba(255,255,255,.32);
+    letter-spacing:.04em; user-select:none;
+  }
+  #touchBtns button.big { width:76px; height:76px; background:rgba(224,177,60,.82); color:#161616; border-color:#e0b13c; }
+  #touchBtns button.on { background:rgba(224,177,60,.9); color:#161616; }
+  body.touch #mpbar { bottom:166px; }
+  body.touch #chatWrap { bottom:172px; }
 </style>
 </head>
 <body>
@@ -142,6 +177,23 @@
       <b>P</b> or <b>ESC</b> resumes &middot; <b>M</b> opens online<br>
       The speed unit is remembered on this device.
     </div>
+  </div>
+</div>
+
+<div id="chatWrap" class="hidden">
+  <input id="chatInput" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Say something...">
+  <div id="chatHint">ENTER send &middot; ESC cancel</div>
+</div>
+
+<div id="touch" class="hidden">
+  <div id="touchStick"><div id="touchKnob"></div></div>
+  <div id="touchLook"></div>
+  <div id="touchBtns">
+    <button id="touchSprint" type="button">RUN</button>
+    <button id="touchEnter" type="button">CAR</button>
+    <button id="touchRadio" type="button">RADIO</button>
+    <button id="touchChat" type="button">CHAT</button>
+    <button id="touchFire" class="big" type="button">FIRE</button>
   </div>
 </div>
 <script>
@@ -267,11 +319,16 @@
     'out vec4 vColorA;',
     'out vec3 vWorld;',
     'out float vStyle;',
+    'out vec4 vFace;',
     'void main() {',
     '  float c = cos(i_yaw), s = sin(i_yaw);',
     '  vec3 p = a_pos * i_scale;',
     '  p = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) + i_translate;',
     '  vec3 n = vec3(a_normal.x * c + a_normal.z * s, a_normal.y, -a_normal.x * s + a_normal.z * c);',
+    '  float side = abs(a_normal.x) > 0.5 ? 1.0 : 0.0;',
+    '  float fu = side > 0.5 ? a_pos.z * i_scale.z : a_pos.x * i_scale.x;',
+    '  float fw = side > 0.5 ? i_scale.z : i_scale.x;',
+    '  vFace = vec4(fu, a_pos.y * i_scale.y + i_scale.y * 0.5, fw, i_scale.y);',
     '  vWorld = p; vNormal = n; vColorA = i_color; vStyle = i_style;',
     '  gl_Position = u_vp * vec4(p, 1.0);',
     '}'
@@ -284,6 +341,7 @@
     'in vec4 vColorA;',
     'in vec3 vWorld;',
     'in float vStyle;',
+    'in vec4 vFace;',
     'uniform vec3 u_light;',
     'uniform vec3 u_fog;',
     'uniform vec2 u_fogRange;',
@@ -299,12 +357,17 @@
     '  float diff = max(dot(n, u_light), 0.0);',
     '  float amb = 0.52 + 0.22 * max(n.y, 0.0);',
     '  vec3 col = vColorA.rgb * (amb + diff * 0.75);',
-    '  if (vStyle > 0.5 && abs(n.y) < 0.5) {',
-    '    float u = abs(n.x) > 0.5 ? vWorld.z : vWorld.x;',
-    '    vec2 g = vec2(u / 3.4, (vWorld.y - 1.1) / 3.9);',
-    '    vec2 f = fract(g);',
-    '    if (f.x > 0.16 && f.x < 0.84 && f.y > 0.20 && f.y < 0.74) {',
-    '      float lit = step(0.52, hash21(floor(g)));',
+    '  if (vStyle > 0.5 && abs(n.y) < 0.5 && vFace.z > 0.4 && vFace.w > 0.4) {',
+    '    float cols = max(1.0, floor(vFace.z / 3.4 + 0.5));',
+    '    float cellW = vFace.z / cols;',
+    '    float startY = vFace.w < 3.0 ? 0.25 : 1.1;',
+    '    float rows = max(1.0, floor((vFace.w - startY) / 3.9 + 0.5));',
+    '    float cellH = (vFace.w - startY) / rows;',
+    '    float gu = (vFace.x + vFace.z * 0.5) / cellW;',
+    '    float gv = (vFace.y - startY) / cellH;',
+    '    vec2 f = fract(vec2(gu, gv));',
+    '    if (vFace.y >= startY && f.x > 0.16 && f.x < 0.84 && f.y > 0.20 && f.y < 0.74) {',
+    '      float lit = step(0.52, hash21(floor(vec2(gu, gv))));',
     '      vec3 wc = mix(vec3(0.10, 0.13, 0.18), vec3(1.0, 0.84, 0.52), lit);',
     '      col = mix(col, wc, 0.88);',
     '    }',
@@ -713,6 +776,8 @@
     bullets: [],
     parts: [],
     stains: [],
+    ragdolls: [],
+    chat: [],
     wanted: 0,
     heat: 0,
     seen: false,
@@ -735,7 +800,89 @@
   var keys = Object.create(null);
   var mouse = { x: 0, y: 0, down: false };
   var pauseMenuOpen = false;
+  var chatOpen = false;
   var settings = { units: 'kmh' };
+
+  // touch / gamepad input state (filled by the mobile and controller modules)
+  var touch = {
+    moveX: 0, moveY: 0, shoot: false, sprint: false,
+    stickId: null, lookId: null, lookX: 0, lookY: 0
+  };
+  var pad = {
+    connected: false, moveX: 0, moveY: 0, lookX: 0, lookY: 0,
+    fire: false, sprint: false, prev: []
+  };
+
+  /* ---- internal stats: playtime + money, with legacy/zero-playtime reset ---- */
+  var STATS_KEY = 'gto6_stats';
+  var STATS_VERSION = 2;
+  var stats = null;
+  var statsSaveAccum = 0;
+
+  function freshStats() {
+    var now = Date.now();
+    return {
+      v: STATS_VERSION, playtime: 0, money: 0, best: 0,
+      createdAt: now, updatedAt: now, reset: false
+    };
+  }
+
+  function loadStats() {
+    var raw = null;
+    try { raw = localStorage.getItem(STATS_KEY); } catch (e) {}
+    var o = null;
+    if (raw) { try { o = JSON.parse(raw); } catch (e) {} }
+
+    var valid = !!(o && Number(o.v) === STATS_VERSION &&
+      typeof o.playtime === 'number' && isFinite(o.playtime) && o.playtime > 0);
+
+    if (valid) {
+      stats = freshStats();
+      stats.playtime = Math.max(0, Number(o.playtime) || 0);
+      stats.money = clamp(Number(o.money) || 0, 0, 1e9);
+      stats.best = clamp(Number(o.best) || stats.money, 0, 1e9);
+      stats.createdAt = Number(o.createdAt) || Date.now();
+      stats.updatedAt = Number(o.updatedAt) || Date.now();
+      stats.reset = false;
+    } else {
+      stats = freshStats();
+      // legacy / old save or a save with 0 seconds played: wipe it
+      stats.reset = !!raw;
+      saveStats(true);
+    }
+    return stats;
+  }
+
+  function saveStats(force) {
+    if (!stats) return;
+    try {
+      if (state && state.player) {
+        stats.money = clamp(Math.round(state.score), 0, 1e9);
+        stats.best = Math.max(stats.best || 0, stats.money);
+      }
+      stats.v = STATS_VERSION;
+      stats.updatedAt = Date.now();
+      localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+      statsSaveAccum = 0;
+    } catch (e) { /* storage may be disabled */ }
+  }
+
+  function statsTick(dt) {
+    if (!stats) return;
+    stats.playtime += dt;
+    statsSaveAccum += dt;
+    if (statsSaveAccum >= 5) saveStats();
+  }
+
+  function formatPlaytime(sec) {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    var h = Math.floor(sec / 3600);
+    var m = Math.floor((sec % 3600) / 60);
+    var s = sec % 60;
+    if (h > 0) return h + 'H ' + m + 'M';
+    if (m > 0) return m + 'M ' + s + 'S';
+    return s + 'S';
+  }
 
   var SHIRTS = [
     [0.85, 0.30, 0.28], [0.28, 0.48, 0.85], [0.88, 0.72, 0.28],
@@ -780,10 +927,13 @@
     };
   }
 
-  function makeTrafficCar() {
+  function makeTrafficCar(ox, oz) {
     var p = state.player;
     var px = p.car ? p.car.x : p.x;
     var pz = p.car ? p.car.z : p.z;
+    if (typeof ox === 'number' && isFinite(ox) && typeof oz === 'number' && isFinite(oz)) {
+      px = ox; pz = oz;
+    }
     var i = 0, j = 0;
     for (var n = 0; n < 40; n++) {
       i = Math.round((px + rand(-380, 380)) / CELL);
@@ -794,16 +944,23 @@
     var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     var d2 = pick(dirs);
     return {
+      id: netNextEnt(),
       i: i, j: j,
       ni: i + d2[0], nj: j + d2[1],
       t: rand(0, 1),
       spd: rand(9, 19),
       stun: 0,
+      hp: 100,
       color: pick(CAR_COLORS)
     };
   }
 
   function trafficPos(c) {
+    // network proxies carry their own world position from the host snapshot
+    if (c && typeof c.wx === 'number' && typeof c.wz === 'number' &&
+        isFinite(c.wx) && isFinite(c.wz)) {
+      return { x: c.wx, z: c.wz, yaw: isFinite(c.wyaw) ? c.wyaw : 0 };
+    }
     var ax = c.i * CELL, az = c.j * CELL;
     var bx = c.ni * CELL, bz = c.nj * CELL;
     var dx = bx - ax, dz = bz - az;
@@ -819,6 +976,44 @@
     };
   }
 
+  /* ---- simple, non-physical car destruction ---- */
+  function explodeCar(x, z) {
+    if (!isFinite(x) || !isFinite(z)) return;
+    addParts(x, 1.0, z, 1.0, 0.48, 0.12, 22, 18, 0.8);
+    addParts(x, 1.2, z, 0.35, 0.35, 0.36, 14, 10, 1.1);
+    addParts(x, 1.0, z, 1.0, 0.85, 0.35, 10, 22, 0.4);
+  }
+
+  function destroyTrafficCarLocal(car, byPlayer) {
+    if (!car) return;
+    var p = trafficPos(car);
+    var idx = state.cars.indexOf(car);
+    if (idx >= 0) state.cars.splice(idx, 1);
+    explodeCar(p.x, p.z);
+    if (byPlayer) state.score += 25;
+  }
+
+  function damageTrafficCar(car, amount, byPlayer) {
+    if (!car) return;
+    var dmg = clamp(Number(amount) || 0, 0, 200);
+    if (dmg <= 0) return;
+    var hp = (typeof car.hp === 'number' && isFinite(car.hp)) ? car.hp : 100;
+    car.hp = clamp(hp - dmg, 0, 100);
+
+    if (car.net && net.role === 'guest') {
+      netSendCarDamage(car.id, dmg);
+      if (car.hp <= 0) {
+        var p = trafficPos(car);
+        explodeCar(p.x, p.z);
+        delete net.worldCars[String(car.id)];
+        netRebuildNetWorld();
+        if (byPlayer) state.score += 25;
+      }
+      return;
+    }
+    if (car.hp <= 0) destroyTrafficCarLocal(car, byPlayer);
+  }
+
   function resetWorld() {
     state.cars.length = 0;
     state.parked.length = 0;
@@ -827,6 +1022,8 @@
     state.bullets.length = 0;
     state.parts.length = 0;
     state.stains.length = 0;
+    state.ragdolls.length = 0;
+    state.chat.length = 0;
     state.wanted = 0;
     state.heat = 0;
     state.seen = false;
@@ -861,18 +1058,20 @@
     state.wanted = clamp(state.wanted + n, 0, 5);
     state.heat = Math.max(state.heat, heatForWanted(state.wanted));
     for (var i = 0; i < state.cops.length; i++) state.cops[i].leaving = false;
+    if (net.role === 'guest') netSendCrime(state.wanted);
     if (state.wanted > before) flash(state.wanted >= 3 ? 'WANTED LEVEL UP' : 'WANTED');
     else if (state.wanted > 0) flash('COPS ALERTED');
   }
 
   function flash(msg) { state.msg = msg; state.msgT = 1.6; }
 
-  function spawnCop() {
+  function spawnCop(target) {
     var p = state.player;
-    var px = p.car ? p.car.x : p.x;
-    var pz = p.car ? p.car.z : p.z;
-    var minR = state.wanted >= 4 ? 110 : 170;
-    var maxR = state.wanted >= 4 ? 320 : 430;
+    var px = (target && isFinite(target.x)) ? target.x : (p.car ? p.car.x : p.x);
+    var pz = (target && isFinite(target.z)) ? target.z : (p.car ? p.car.z : p.z);
+    var w = (target && target.wanted) ? target.wanted : state.wanted;
+    var minR = w >= 4 ? 110 : 170;
+    var maxR = w >= 4 ? 320 : 430;
     var bx = null, bz = null;
     for (var n = 0; n < 60; n++) {
       var i = Math.round((px + rand(-430, 430)) / CELL);
@@ -889,6 +1088,8 @@
       bz = Math.round((pz + Math.sin(a) * rr) / CELL) * CELL;
     }
     state.cops.push({
+      id: netNextEnt(),
+      target: (target && target.id) ? String(target.id) : '',
       x: bx, z: bz,
       angle: Math.atan2(px - bx, pz - bz),
       speed: 0,
@@ -912,12 +1113,146 @@
     }
   }
 
+  /* ---- simple ragdoll: a few loose boxes with gravity and bounce ---- */
+  function spawnRagdoll(x, z, yaw, shirt, skin, force) {
+    if (state.ragdolls.length > 24) state.ragdolls.shift();
+    var fx = Math.sin(yaw || 0), fz = Math.cos(yaw || 0);
+    var push = Math.max(0, force || 0);
+    function part(px, py, pz, w, h, d, col, boost) {
+      return {
+        x: x + px, y: py, z: z + pz, w: w, h: h, d: d,
+        r: col[0], g: col[1], b: col[2],
+        vx: fx * push * boost + rand(-2.2, 2.2),
+        vy: rand(2.5, 7.5) * boost,
+        vz: fz * push * boost + rand(-2.2, 2.2),
+        yaw: yaw || 0, spin: rand(-7, 7)
+      };
+    }
+    state.ragdolls.push({
+      life: 2.8,
+      parts: [
+        part(0, 0.85, 0, 0.62, 0.78, 0.38, shirt, 1.0),
+        part(0, 1.55, 0, 0.42, 0.42, 0.42, skin, 1.2),
+        part(-0.42, 0.92, 0, 0.22, 0.62, 0.22, shirt, 1.4),
+        part(0.42, 0.92, 0, 0.22, 0.62, 0.22, shirt, 1.4),
+        part(-0.20, 0.28, 0, 0.24, 0.58, 0.24, skin, 0.8),
+        part(0.20, 0.28, 0, 0.24, 0.58, 0.24, skin, 0.8)
+      ]
+    });
+  }
+
+  function updateRagdolls(dt) {
+    for (var i = state.ragdolls.length - 1; i >= 0; i--) {
+      var rg = state.ragdolls[i];
+      rg.life -= dt;
+      if (rg.life <= 0) { state.ragdolls.splice(i, 1); continue; }
+      for (var p = 0; p < rg.parts.length; p++) {
+        var q = rg.parts[p];
+        q.vy -= 23 * dt;
+        q.x += q.vx * dt;
+        q.y += q.vy * dt;
+        q.z += q.vz * dt;
+        q.yaw += q.spin * dt;
+        if (q.y < 0.08) {
+          q.y = 0.08;
+          q.vy *= -0.28;
+          q.vx *= 0.62;
+          q.vz *= 0.62;
+          q.spin *= 0.62;
+        }
+      }
+    }
+  }
+
+  /* ---- radio: tiny procedural WebAudio stations, no external files ---- */
+  var RADIO = [
+    { name: 'OFF',   beat: 0.30, type: 'triangle', root: 220.00, vol: 0.00, notes: [0] },
+    { name: 'SYNTH', beat: 0.22, type: 'triangle', root: 220.00, vol: 0.075, notes: [0, 3, 7, 10, 12, 10, 7, 3] },
+    { name: 'ROCK',  beat: 0.28, type: 'square',   root: 110.00, vol: 0.045, notes: [0, 0, 7, 5, 3, 3, 7, 5] },
+    { name: 'CHILL', beat: 0.52, type: 'sine',     root: 174.61, vol: 0.085, notes: [0, 4, 7, 4, 0, -3, 4, 7] }
+  ];
+  var radio = { ctx: null, master: null, station: 0, acc: 0, seq: 0 };
+
+  function radioEnsure() {
+    if (radio.ctx) {
+      try { if (radio.ctx.state === 'suspended') radio.ctx.resume(); } catch (e) {}
+      return radio.ctx;
+    }
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      radio.ctx = new AC();
+      radio.master = radio.ctx.createGain();
+      radio.master.gain.value = 0.9;
+      radio.master.connect(radio.ctx.destination);
+    } catch (e) { radio.ctx = null; }
+    return radio.ctx;
+  }
+
+  function radioTone(freq, dur, type, vol) {
+    if (!radio.ctx || !radio.master || !(vol > 0) || !isFinite(freq)) return;
+    try {
+      var t = radio.ctx.currentTime;
+      var osc = radio.ctx.createOscillator();
+      var g = radio.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.05, dur));
+      osc.connect(g);
+      g.connect(radio.master);
+      osc.start(t);
+      osc.stop(t + Math.max(0.06, dur) + 0.02);
+    } catch (e) {}
+  }
+
+  function radioStep() {
+    var st = RADIO[radio.station];
+    if (!st || radio.station === 0) return;
+    var note = st.notes[radio.seq % st.notes.length];
+    var f = st.root * Math.pow(2, note / 12);
+    radioTone(f, st.beat * 0.92, st.type, st.vol);
+    if (radio.seq % 4 === 0) radioTone(f * 0.5, st.beat * 2.6, 'sine', st.vol * 0.6);
+    if (radio.seq % 2 === 1) radioTone(f * 2, st.beat * 0.4, 'triangle', st.vol * 0.25);
+    radio.seq++;
+  }
+
+  function radioUpdate(dt) {
+    if (radio.station === 0 || !radio.ctx) return;
+    var st = RADIO[radio.station];
+    radio.acc += dt;
+    var guard = 0;
+    while (radio.acc >= st.beat && guard++ < 8) {
+      radio.acc -= st.beat;
+      radioStep();
+    }
+  }
+
+  function radioCycle() {
+    radio.station = (radio.station + 1) % RADIO.length;
+    radio.acc = 0;
+    radio.seq = 0;
+    if (radio.station !== 0) {
+      radioEnsure();
+      flash('RADIO: ' + RADIO[radio.station].name);
+    } else {
+      flash('RADIO OFF');
+    }
+  }
+
+
   /* ============================================================
      INPUT
      ============================================================ */
   window.addEventListener('keydown', function (e) {
     var tag = (e.target && e.target.tagName) || '';
     var typing = tag === 'INPUT' || tag === 'TEXTAREA';
+    if (chatOpen) {
+      if (e.code === 'Escape') { e.preventDefault(); chatCloseInput(); return; }
+      if (e.code === 'Enter') { e.preventDefault(); chatSendInput(); return; }
+      return;
+    }
     if (e.code === 'Escape') {
       if (lobbyOpen) { netCloseLobby(); return; }
       if (pauseMenuOpen) { pauseCloseMenu(); return; }
@@ -929,6 +1264,16 @@
       return;
     }
     if (lobbyOpen || typing) return;
+    if (e.code === 'KeyT' && !e.repeat) {
+      chatOpenInput();
+      e.preventDefault();
+      return;
+    }
+    if (e.code === 'KeyR' && !e.repeat) {
+      radioCycle();
+      e.preventDefault();
+      return;
+    }
     if (e.code === 'KeyP' && !e.repeat) {
       pauseToggleMenu();
       e.preventDefault();
@@ -975,6 +1320,169 @@
     if (lobbyOpen || pauseMenuOpen || state.paused) return;
     camera.dist = clamp(camera.dist + e.deltaY * 0.02, 13, 44);
   }, { passive: true });
+
+  /* ============================================================
+     TOUCH CONTROLS
+     ============================================================ */
+  var isTouch = (typeof window !== 'undefined') &&
+    (('ontouchstart' in window) || (navigator.maxTouchPoints || 0) > 0);
+
+  function initTouch() {
+    if (!isTouch) return;
+    var root = $('touch');
+    if (!root) return;
+    document.body.classList.add('touch');
+    root.classList.remove('hidden');
+
+    var stick = $('touchStick'), knob = $('touchKnob');
+    var look = $('touchLook');
+
+    function stickMove(e) {
+      var r = stick.getBoundingClientRect();
+      var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      var max = r.width * 0.34;
+      var dx = e.clientX - cx, dy = e.clientY - cy;
+      var len = Math.hypot(dx, dy);
+      if (len > max) { dx *= max / len; dy *= max / len; }
+      touch.moveX = clamp(dx / max, -1, 1);
+      touch.moveY = clamp(dy / max, -1, 1);
+      if (knob) knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    }
+
+    function stickEnd() {
+      touch.stickId = null;
+      touch.moveX = 0; touch.moveY = 0;
+      if (knob) knob.style.transform = 'translate(0,0)';
+    }
+
+    if (stick) {
+      stick.addEventListener('pointerdown', function (e) {
+        touch.stickId = e.pointerId;
+        try { stick.setPointerCapture(e.pointerId); } catch (err) {}
+        stickMove(e);
+        e.preventDefault();
+      });
+      stick.addEventListener('pointermove', function (e) {
+        if (touch.stickId !== e.pointerId) return;
+        stickMove(e);
+        e.preventDefault();
+      });
+      stick.addEventListener('pointerup', function (e) {
+        if (touch.stickId === e.pointerId) stickEnd();
+      });
+      stick.addEventListener('pointercancel', stickEnd);
+    }
+
+    var lastLX = 0, lastLY = 0;
+    if (look) {
+      look.addEventListener('pointerdown', function (e) {
+        touch.lookId = e.pointerId;
+        lastLX = e.clientX; lastLY = e.clientY;
+        try { look.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+      });
+      look.addEventListener('pointermove', function (e) {
+        if (touch.lookId !== e.pointerId) return;
+        var dx = e.clientX - lastLX, dy = e.clientY - lastLY;
+        lastLX = e.clientX; lastLY = e.clientY;
+        if (!state.paused) {
+          camera.yaw = angNorm(camera.yaw - dx * 0.0042);
+          camera.pitch = clamp(camera.pitch + dy * 0.003, 0.16, 1.08);
+          camera.lookIdle = 0;
+        }
+        e.preventDefault();
+      });
+      function lookEnd(e) { if (touch.lookId === e.pointerId) touch.lookId = null; }
+      look.addEventListener('pointerup', lookEnd);
+      look.addEventListener('pointercancel', lookEnd);
+    }
+
+    var fire = $('touchFire');
+    if (fire) {
+      fire.addEventListener('pointerdown', function (e) {
+        touch.shoot = true;
+        try { fire.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+      });
+      fire.addEventListener('pointerup', function () { touch.shoot = false; });
+      fire.addEventListener('pointercancel', function () { touch.shoot = false; });
+    }
+
+    var sprint = $('touchSprint');
+    if (sprint) {
+      sprint.addEventListener('pointerdown', function (e) {
+        touch.sprint = !touch.sprint;
+        sprint.classList.toggle('on', touch.sprint);
+        e.preventDefault();
+      });
+    }
+
+    var enter = $('touchEnter');
+    if (enter) enter.addEventListener('click', function (e) { e.preventDefault(); toggleCar(); });
+
+    var radioBtn = $('touchRadio');
+    if (radioBtn) radioBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      radioCycle();
+      radioBtn.classList.toggle('on', radio.station > 0);
+    });
+
+    var chatBtn = $('touchChat');
+    if (chatBtn) chatBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      chatOpenInput();
+    });
+  }
+
+  /* ============================================================
+     GAMEPAD
+     ============================================================ */
+  function pollGamepad(dt) {
+    var list = (navigator.getGamepads && navigator.getGamepads()) || [];
+    var gp = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].connected) { gp = list[i]; break; }
+    }
+    pad.connected = !!gp;
+    if (!gp) {
+      pad.moveX = pad.moveY = pad.lookX = pad.lookY = 0;
+      pad.fire = false;
+      pad.sprint = false;
+      return;
+    }
+
+    function dz(v) { v = Number(v) || 0; return Math.abs(v) < 0.18 ? 0 : v; }
+    function down(n) { return !!(gp.buttons && gp.buttons[n] && gp.buttons[n].pressed); }
+    var ax = gp.axes || [];
+    pad.moveX = dz(ax[0]);
+    pad.moveY = dz(ax[1]);
+    pad.lookX = dz(ax[2]);
+    pad.lookY = dz(ax[3]);
+    pad.fire = down(7);
+    pad.sprint = down(1) || down(6);
+
+    var prev = pad.prev || [];
+    var uiBlocked = lobbyOpen || pauseMenuOpen || chatOpen || state.paused;
+    if (!uiBlocked) {
+      if (down(0) && !prev[0]) toggleCar();
+      if (down(3) && !prev[3]) radioCycle();
+      if (down(2) && !prev[2]) chatOpenInput();
+    }
+    pad.prev = [];
+    for (var b = 0; b < (gp.buttons ? gp.buttons.length : 0); b++) {
+      pad.prev[b] = !!(gp.buttons[b] && gp.buttons[b].pressed);
+    }
+
+    if (!state.paused && (pad.lookX || pad.lookY)) {
+      camera.yaw = angNorm(camera.yaw - pad.lookX * 2.7 * dt);
+      camera.pitch = clamp(camera.pitch + pad.lookY * 1.7 * dt, 0.16, 1.08);
+      camera.lookIdle = 0;
+    }
+  }
+
+  window.addEventListener('gamepadconnected', function () {
+    flash('CONTROLLER CONNECTED');
+  });
 
   /* ============================================================
      CAMERA + AIM
@@ -1079,8 +1587,15 @@
     if (!found) { flash('NO CAR NEARBY'); return; }
 
     if (found.type === 'traffic') {
-      var idx = state.cars.indexOf(found.obj);
-      if (idx >= 0) state.cars.splice(idx, 1);
+      if (found.obj.net && net.role === 'guest') {
+        // tell the host to take this synced car off the road, then take it locally
+        netSendJack(found.obj.id);
+        delete net.worldCars[String(found.obj.id)];
+        netRebuildNetWorld();
+      } else {
+        var idx = state.cars.indexOf(found.obj);
+        if (idx >= 0) state.cars.splice(idx, 1);
+      }
     } else {
       var pk = state.parked.indexOf(found.obj);
       if (pk >= 0) state.parked.splice(pk, 1);
@@ -1091,6 +1606,8 @@
       angle: found.yaw,
       speed: 0,
       r: 1.85,
+      hp: 100,
+      steer: 0,
       color: found.color
     };
     P.x = found.x; P.z = found.z;
@@ -1119,6 +1636,9 @@
      ONLINE MULTIPLAYER (PeerJS data channels, host-relayed star)
      ============================================================ */
   var NET_HZ = 15;
+  var NET_WORLD_HZ = 7;
+  var NET_WORLD_RANGE = 320;
+  var NET_COP_RANGE = 520;
   var NET_PREFIX = 'gto6-';
   var NET_MAX_PLAYERS = 8;
   var NET_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1138,9 +1658,17 @@
     hostConn: null,       // guest: connection to host
     clients: {},          // remote proxies by peer id
     sendAccum: 0,
+    worldAccum: 0,        // host: snapshot timer
+    worldSeq: 0,
+    worldReady: false,    // guest: first snapshot applied
+    worldCars: {},        // guest: synced traffic by id
+    worldCops: {},        // guest: synced police by id
     connecting: false,
     status: 'single-player'
   };
+
+  var netEntSeq = 0;
+  function netNextEnt() { netEntSeq = (netEntSeq + 1) % 1000000000; return netEntSeq; }
 
   var lobbyOpen = false;
   var lobbyWasPaused = false;
@@ -1156,19 +1684,659 @@
   function netPickColor() { return NET_COLORS[(Math.random() * NET_COLORS.length) | 0]; }
   function netSelfId() { return (net.peer && net.peer.id) || ''; }
 
+  /* ============================================================
+     ANTI-CHEAT (online only)
+     - rejects known cheat clients before they can join
+     - watches for impossible state while online
+     - a detection blocks online play for 5 minutes
+     ============================================================ */
+  var ANTI_BLOCK_KEY = 'gto6_online_block';
+  var ANTI_BLOCK_MS = 5 * 60 * 1000;
+  var ANTI_MONEY_WINDOW = 5 * 60 * 1000;
+  var ANTI_MONEY_LIMIT = 100000;
+  var anti = {
+    blockedUntil: 0,
+    wasOnline: false,
+    lastX: 0, lastZ: 0,
+    lastScore: 0, lastWanted: 0,
+    moneyLog: [],
+    ignoreUntil: 0,
+    detected: false,
+    lastReason: ''
+  };
+
+  function antiNow() { return Date.now(); }
+
+  function antiLoadBlock() {
+    try {
+      var v = Number(localStorage.getItem(ANTI_BLOCK_KEY)) || 0;
+      if (v > antiNow()) {
+        anti.blockedUntil = Math.max(anti.blockedUntil, v);
+      } else if (v) {
+        localStorage.removeItem(ANTI_BLOCK_KEY);
+        anti.blockedUntil = 0;
+      }
+    } catch (e) {}
+  }
+
+  function antiBlockRemaining() {
+    antiLoadBlock();
+    return Math.max(0, anti.blockedUntil - antiNow());
+  }
+
+  function antiBlockText() {
+    var s = Math.ceil(antiBlockRemaining() / 1000);
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  function antiSync() {
+    var P = state && state.player;
+    if (P) {
+      anti.lastX = P.car ? P.car.x : P.x;
+      anti.lastZ = P.car ? P.car.z : P.z;
+    }
+    anti.lastScore = Math.round(state.score) || 0;
+    anti.lastWanted = state.wanted || 0;
+  }
+
+  function antiIgnore(ms) {
+    anti.ignoreUntil = antiNow() + (ms || 1200);
+    antiSync();
+  }
+
+  // Blocks the device for five minutes and drops the current room.
+  function antiBan(reason) {
+    var now = antiNow();
+    anti.blockedUntil = Math.max(anti.blockedUntil, now + ANTI_BLOCK_MS);
+    anti.detected = true;
+    anti.lastReason = String(reason || 'cheat detected');
+    try { localStorage.setItem(ANTI_BLOCK_KEY, String(anti.blockedUntil)); } catch (e) {}
+
+    // roll back the most obvious cheated values before anything is saved
+    if (state.player) state.player.hp = clamp(state.player.hp, 0, 100);
+    state.score = clamp(anti.lastScore || 0, 0, 1e9);
+    state.wanted = clamp(anti.lastWanted || 0, 0, 5);
+    state.heat = state.wanted > 0 ? heatForWanted(state.wanted) : 0;
+    if (stats) { stats.money = state.score; saveStats(true); }
+
+    if (net.role !== 'off') {
+      try { netLeave(); } catch (e) {}
+    }
+    if (!lobbyOpen) { try { netOpenLobby(); } catch (e) {} }
+    netSetStatus('CHEAT DETECTED \u2014 ONLINE BLOCKED ' + antiBlockText(), 'err');
+    return false;
+  }
+
+  function antiCanPlayOnline() {
+    antiLoadBlock();
+    if (antiBlockRemaining() > 0) {
+      if (!lobbyOpen) { try { netOpenLobby(); } catch (e) {} }
+      netSetStatus('ONLINE BLOCKED \u2014 ' + antiBlockText(), 'err');
+      return false;
+    }
+    if (window.__gtaCheats || document.getElementById('gta6-cheats-host')) {
+      return antiBan('cheat software detected');
+    }
+    return true;
+  }
+
+  function antiTick(dt) {
+    if (net.role === 'off') {
+      anti.wasOnline = false;
+      return;
+    }
+    if (!anti.wasOnline) {
+      anti.wasOnline = true;
+      anti.moneyLog = [];
+      antiIgnore(1500);
+      return;
+    }
+
+    // cheat panel / userscript present at any point after joining
+    if (window.__gtaCheats || document.getElementById('gta6-cheats-host')) {
+      antiBan('cheat software detected');
+      return;
+    }
+
+    var P = state.player;
+    if (!P) return;
+    var now = antiNow();
+
+    if (!isFinite(state.score) || !isFinite(P.hp)) { antiBan('invalid state'); return; }
+    if (P.hp > 100.5 || P.hp < -0.01) { antiBan('invalid health'); return; }
+
+    var score = Math.round(state.score) || 0;
+    var gain = score - anti.lastScore;
+    if (gain > 2000) { antiBan('cheated money'); return; }
+    if (gain > 0) {
+      anti.moneyLog.push({ t: now, d: gain });
+      while (anti.moneyLog.length && now - anti.moneyLog[0].t > ANTI_MONEY_WINDOW) {
+        anti.moneyLog.shift();
+      }
+      var total = 0;
+      for (var i = 0; i < anti.moneyLog.length; i++) total += anti.moneyLog[i].d;
+      if (total > ANTI_MONEY_LIMIT) { antiBan('cheated money rate'); return; }
+    }
+    anti.lastScore = score;
+
+    var px = P.car ? P.car.x : P.x;
+    var pz = P.car ? P.car.z : P.z;
+    if (!isFinite(px) || !isFinite(pz)) { antiBan('invalid position'); return; }
+
+    if (P.car && (!isFinite(P.car.speed) || Math.abs(P.car.speed) > 48)) {
+      antiBan('impossible speed');
+      return;
+    }
+
+    if (now >= anti.ignoreUntil && !state.paused && state.busted <= 0) {
+      var jump = Math.hypot(px - anti.lastX, pz - anti.lastZ);
+      if (jump > 12) { antiBan('teleport detected'); return; }
+    }
+
+    if (state.wanted > anti.lastWanted + 2) { antiBan('impossible wanted level'); return; }
+    if (anti.lastWanted >= 2 && state.wanted === 0 && state.busted <= 0) {
+      antiBan('police cleared');
+      return;
+    }
+
+    anti.lastX = px;
+    anti.lastZ = pz;
+    anti.lastWanted = state.wanted || 0;
+  }
+
+  window.setInterval(function () {
+    if (antiBlockRemaining() > 0) {
+      if (lobbyOpen) netSetStatus('ONLINE BLOCKED \u2014 ' + antiBlockText(), 'err');
+    } else if (anti.detected) {
+      anti.detected = false;
+      if (lobbyOpen) netUpdateStatus();
+    }
+  }, 1000);
+
+  /* ---- player names: profanity filter ---- */
+  var NAME_LEET = {
+    '0': 'o', '1': 'i', '2': 'z', '3': 'e', '4': 'a', '5': 's',
+    '6': 'g', '7': 't', '8': 'b', '9': 'g', '@': 'a', '$': 's',
+    '!': 'i', '|': 'i', '+': 't'
+  };
+  // unambiguous enough to match inside a longer name (after safe words are removed)
+  var NAME_STRONG = [
+    'motherfuck', 'fuck', 'shit', 'bitch', 'cunt', 'whore', 'slut', 'faggot',
+    'nigger', 'nigga', 'retard', 'bastard', 'asshole', 'dumbass', 'jackass',
+    'bullshit', 'twat', 'wanker', 'bollock', 'prick', 'douche', 'dildo', 'porn',
+    'hentai', 'nipple', 'scrotum', 'testicle', 'orgasm', 'blowjob', 'handjob',
+    'cumshot', 'jizz', 'spastic', 'tranny', 'nazi', 'kike', 'chink', 'pedo',
+    'rapist', 'dick', 'cock', 'pussy', 'spic'
+  ];
+  // short or ambiguous words: only matched as a whole token / whole name
+  var NAME_EXACT = [
+    'ass', 'arse', 'cum', 'anal', 'tit', 'tits', 'titties', 'boob', 'boobs',
+    'balls', 'piss', 'crap', 'damn', 'dammit', 'damnit', 'hell', 'sex', 'suck',
+    'hoe', 'penis', 'vagina', 'semen', 'anus', 'turd', 'wank', 'knob', 'minge',
+    'bugger', 'bollocks', 'shag', 'tosser', 'goddamn', 'wtf', 'stfu'
+  ];
+  // innocent words that trip the substring scan above
+  var NAME_SAFE = [
+    'scunthorpe', 'scunthorpes', 'cassie', 'cassidy', 'classic', 'classify',
+    'classroom', 'class', 'assassin', 'assassinate', 'grass', 'grasshopper',
+    'bass', 'bassist', 'pass', 'passage', 'passenger', 'passion', 'passive',
+    'massive', 'massage', 'mass', 'assorted', 'assist', 'assume', 'assure',
+    'asset', 'assess', 'essay', 'essex', 'sussex', 'middlesex', 'cocktail',
+    'peacock', 'hancock', 'cockpit', 'cockatoo', 'shuttlecock', 'cucumber',
+    'accumulate', 'accumulation', 'document', 'documentary', 'circumference',
+    'modicum', 'succumb', 'incumbent', 'recumbent', 'encumber', 'cumbersome',
+    'cumberland', 'cumbria', 'cummings', 'cumberbatch', 'titan', 'titanic',
+    'title', 'titled', 'titrate', 'analysis', 'analyst', 'analytics', 'analog',
+    'analogue', 'canal', 'banal', 'peninsula', 'therapist', 'therapists',
+    'therapeutic', 'therapy', 'dickens', 'dickinson', 'dickerson', 'dickson',
+    'shiitake', 'shitake', 'scrap', 'scrape', 'drape', 'grape', 'grapes',
+    'grapefruit', 'trapeze', 'retardant', 'retardants', 'pedometer', 'spicy',
+    'spices', 'auspicious', 'conspicuous', 'suspicious', 'janus', 'sexton',
+    'swank', 'swanky', 'prickle', 'prickly'
+  ];
+
+  // mode 0: standard leet, 1: @ -> u, 2: * -> i, 3: * -> u.
+  // The extra modes catch evasions such as "f@ck" and "b*tch".
+  function nameNorm(s, mode) {
+    s = String(s == null ? '' : s).toLowerCase();
+    var out = '';
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (ch === '@') out += mode === 1 ? 'u' : 'a';
+      else if (ch === '*') out += mode === 2 ? 'i' : (mode === 3 ? 'u' : '');
+      else if (NAME_LEET[ch]) out += NAME_LEET[ch];
+      else if (ch >= 'a' && ch <= 'z') out += ch;
+    }
+    return out;
+  }
+
+  function nameExactHit(tok) {
+    if (!tok) return false;
+    for (var i = 0; i < NAME_EXACT.length; i++) {
+      var w = NAME_EXACT[i];
+      if (tok === w) return true;
+      if (tok.length > w.length && tok.indexOf(w) === 0) {
+        var rest = tok.substr(w.length);
+        if (['s', 'es', 'er', 'ers', 'ing', 'ed', 'y', 'ies', 'z',
+             'hole', 'holes', 'head', 'heads', 'face', 'bag', 'wad',
+             'stick', 'stain'].indexOf(rest) >= 0) return true;
+      }
+    }
+    return false;
+  }
+
+  function maskName(s) {
+    var out = '';
+    for (var i = 0; i < s.length; i++) {
+      out += s.charAt(i) === ' ' ? ' ' : '*';
+    }
+    return out;
+  }
+
+  // True when the text contains a blocked word (used by names and chat).
+  function isProfaneText(raw) {
+    var src = String(raw == null ? '' : raw).toLowerCase();
+    var toks = src.split(/[^a-z0-9@$!|+*]+/);
+
+    for (var mode = 0; mode < 4; mode++) {
+      var cleaned = nameNorm(src, mode);
+      for (var s = 0; s < NAME_SAFE.length; s++) {
+        if (cleaned.indexOf(NAME_SAFE[s]) >= 0) cleaned = cleaned.split(NAME_SAFE[s]).join(' ');
+      }
+      for (var i = 0; i < NAME_STRONG.length; i++) {
+        if (cleaned.indexOf(NAME_STRONG[i]) >= 0) return true;
+      }
+      if (NAME_EXACT.indexOf(cleaned) >= 0) return true;
+
+      for (var t = 0; t < toks.length; t++) {
+        if (nameExactHit(nameNorm(toks[t], mode))) return true;
+      }
+    }
+    return false;
+  }
+
+  // Cleans a name for storage / display. Swear words become asterisks.
+  function sanitizeName(raw, fallback) {
+    var fb = String(fallback || 'PLAYER');
+    var src = String(raw == null ? '' : raw).substr(0, 40);
+    // already-masked names (e.g. from a chat relay) stay masked instead of
+    // being stripped down to the fallback
+    if (src.trim() && !/[a-z0-9]/i.test(src)) {
+      return src.replace(/\s+/g, ' ').trim().substr(0, 14);
+    }
+    var base = src
+      .replace(/[^\w \-.]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .substr(0, 14);
+    if (!base) base = fb;
+    return isProfaneText(src) ? maskName(base) : base;
+  }
+
+  // Cleans chat messages. Each blocked word is masked, punctuation is kept.
+  function sanitizeChat(raw) {
+    var s = String(raw == null ? '' : raw)
+      .replace(/[\u0000-\u001f\u007f]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .substr(0, 80);
+    if (!s) return '';
+    var parts = s.split(' ');
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i] && isProfaneText(parts[i])) parts[i] = maskName(parts[i]);
+    }
+    return parts.join(' ');
+  }
+
+  /* ---- text chat ---- */
+  var CHAT_LIFE = 14;
+
+  function chatAdd(name, text, color) {
+    var clean = sanitizeChat(text);
+    if (!clean) return;
+    state.chat.push({
+      name: sanitizeName(name, 'PLAYER'),
+      text: clean,
+      color: color || '#e8e8e8',
+      t: state.t
+    });
+    while (state.chat.length > 7) state.chat.shift();
+  }
+
+  function netSendChat(text) {
+    if (net.role === 'off') return false;
+    var clean = sanitizeChat(text);
+    if (!clean) return false;
+    var m = {
+      t: 'chat', from: netSelfId(),
+      n: sanitizeName(net.name), text: clean
+    };
+    if (net.role === 'host') netRelay(m, null);
+    else if (net.hostConn && net.hostConn.open) {
+      try { net.hostConn.send(m); } catch (e) { return false; }
+    } else return false;
+    return true;
+  }
+
+  function chatOpenInput() {
+    if (lobbyOpen || pauseMenuOpen || chatOpen || state.busted > 0) return;
+    chatOpen = true;
+    var wrap = $('chatWrap'), inp = $('chatInput');
+    if (wrap) wrap.classList.remove('hidden');
+    if (inp) { inp.value = ''; try { inp.focus(); } catch (e) {} }
+    for (var k in keys) delete keys[k];
+    mouse.down = false;
+    touch.shoot = false;
+    try { document.exitPointerLock(); } catch (e) {}
+  }
+
+  function chatCloseInput() {
+    chatOpen = false;
+    var wrap = $('chatWrap'), inp = $('chatInput');
+    if (wrap) wrap.classList.add('hidden');
+    if (inp) { inp.value = ''; try { inp.blur(); } catch (e) {} }
+    try { glc.focus(); } catch (e) {}
+  }
+
+  function chatSendInput() {
+    var inp = $('chatInput');
+    var clean = sanitizeChat(inp ? inp.value : '');
+    if (clean) {
+      chatAdd(net.name || 'PLAYER', clean, net.color);
+      netSendChat(clean);
+    }
+    chatCloseInput();
+  }
+
   function netLoadName() {
     var n = '';
     try { n = localStorage.getItem('gto6_name') || ''; } catch (e) {}
     if (!n) n = 'PLAYER' + (10 + ((Math.random() * 89) | 0));
-    return n;
+    return sanitizeName(n);
   }
-  function netSaveName(n) { try { localStorage.setItem('gto6_name', n); } catch (e) {} }
+  function netSaveName(n) { try { localStorage.setItem('gto6_name', sanitizeName(n)); } catch (e) {} }
   function netName() {
     var el = $('mpName');
     var n = (el && el.value) ? el.value.trim() : net.name;
-    n = (n || 'PLAYER').replace(/[^\w \-.]/g, '').substr(0, 14) || 'PLAYER';
+    n = sanitizeName(n);
     net.name = n; netSaveName(n);
     return n;
+  }
+
+  /* ---- shared traffic & police (host authoritative) ---- */
+  function netPlayerAnchors() {
+    var list = [];
+    var P = state.player;
+    if (P) list.push({ x: P.car ? P.car.x : P.x, z: P.car ? P.car.z : P.z });
+    if (net.role === 'host') {
+      for (var id in net.clients) {
+        var c = net.clients[id];
+        if (!c || c.busted) continue;
+        list.push({ x: c.x, z: c.z });
+      }
+    }
+    if (!list.length) list.push({ x: 0, z: 0 });
+    return list;
+  }
+
+  function netAnchorDist2(x, z, anchors) {
+    var best = Infinity;
+    for (var i = 0; i < anchors.length; i++) {
+      var dx = x - anchors[i].x, dz = z - anchors[i].z;
+      var d = dx * dx + dz * dz;
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  // Guest -> host: my wanted level changed (so police spawn on the host).
+  function netSendCrime(w) {
+    if (net.role !== 'guest' || !net.hostConn || !net.hostConn.open) return false;
+    var v = (typeof w === 'number' && isFinite(w)) ? w : state.wanted;
+    v = clamp(Math.round(v), 0, 5);
+    try { net.hostConn.send({ t: 'c', from: netSelfId(), w: v }); return true; }
+    catch (e) { return false; }
+  }
+
+  function netSendCopKill(id) {
+    if (net.role !== 'guest' || !net.hostConn || !net.hostConn.open) return;
+    try { net.hostConn.send({ t: 'ck', from: netSelfId(), id: id }); } catch (e) {}
+  }
+
+  function netSendJack(id) {
+    if (net.role !== 'guest' || !net.hostConn || !net.hostConn.open) return;
+    try { net.hostConn.send({ t: 'jk', from: netSelfId(), id: id }); } catch (e) {}
+  }
+
+  function netSendCarDamage(id, dmg) {
+    if (net.role !== 'guest' || !net.hostConn || !net.hostConn.open) return;
+    var d = clamp(Math.round(Number(dmg) || 0), 1, 60);
+    try { net.hostConn.send({ t: 'dc', from: netSelfId(), id: id, d: d }); } catch (e) {}
+  }
+
+  function netRequestSpawn(kind, n) {
+    if (net.role !== 'guest' || !net.hostConn || !net.hostConn.open) return false;
+    var count = clamp(Math.round(Number(n) || 1), 1, 12);
+    try { net.hostConn.send({ t: 'sp', from: netSelfId(), kind: String(kind || ''), n: count }); return true; }
+    catch (e) { return false; }
+  }
+
+  function netRequestKillCops() {
+    if (net.role !== 'guest' || !net.hostConn || !net.hostConn.open) return false;
+    try { net.hostConn.send({ t: 'kc', from: netSelfId() }); return true; }
+    catch (e) { return false; }
+  }
+
+  function netWorldMsg() {
+    if (net.role !== 'host') return null;
+    var P = state.player;
+    if (!P) return null;
+    var anchors = netPlayerAnchors();
+    var cars = [];
+    for (var i = 0; i < state.cars.length; i++) {
+      var c = state.cars[i];
+      if (!c) continue;
+      if (c.id == null) c.id = netNextEnt();
+      var p = trafficPos(c);
+      if (!isFinite(p.x) || !isFinite(p.z) || !isFinite(p.yaw)) continue;
+      if (netAnchorDist2(p.x, p.z, anchors) > NET_WORLD_RANGE * NET_WORLD_RANGE) continue;
+      var col = c.color && c.color.length === 3 ? c.color : [0.6, 0.6, 0.6];
+      cars.push([
+        c.id | 0, netRound(p.x, 1), netRound(p.z, 1), netRound(p.yaw, 2),
+        Math.round(clamp(col[0], 0, 1) * 255),
+        Math.round(clamp(col[1], 0, 1) * 255),
+        Math.round(clamp(col[2], 0, 1) * 255),
+        Math.round(clamp(typeof c.hp === 'number' ? c.hp : 100, 0, 100))
+      ]);
+      if (cars.length >= 46) break;
+    }
+    var cops = [];
+    for (var j = 0; j < state.cops.length; j++) {
+      var cp = state.cops[j];
+      if (!cp) continue;
+      if (cp.id == null) cp.id = netNextEnt();
+      if (!isFinite(cp.x) || !isFinite(cp.z) || !isFinite(cp.angle)) continue;
+      if (netAnchorDist2(cp.x, cp.z, anchors) > NET_COP_RANGE * NET_COP_RANGE) continue;
+      cops.push([cp.id | 0, netRound(cp.x, 1), netRound(cp.z, 1), netRound(cp.angle, 2), cp.leaving ? 1 : 0]);
+      if (cops.length >= 20) break;
+    }
+    return { t: 'w', from: netSelfId(), sn: ++net.worldSeq, cars: cars, cops: cops };
+  }
+
+  function netSendWorld(conn) {
+    if (net.role !== 'host') return;
+    var m = netWorldMsg();
+    if (!m) return;
+    if (conn) {
+      if (conn.open) { try { conn.send(m); } catch (e) {} }
+    } else {
+      netRelay(m, null);
+    }
+  }
+
+  function netRebuildNetWorld() {
+    if (net.role !== 'guest') return;
+    state.cars.length = 0;
+    var id;
+    for (id in net.worldCars) state.cars.push(net.worldCars[id]);
+    state.cops.length = 0;
+    for (id in net.worldCops) state.cops.push(net.worldCops[id]);
+  }
+
+  function netApplyWorld(m) {
+    if (net.role !== 'guest' || !m) return;
+    if (m.from && net.hostConn && net.hostConn.peer && m.from !== net.hostConn.peer) return;
+    if (!net.worldReady) {
+      net.worldReady = true;
+      net.worldCars = {};
+      net.worldCops = {};
+      state.cars.length = 0;
+      state.cops.length = 0;
+      state.bullets.length = 0;
+      // entering a room: police come from the host from now on
+      if (state.wanted > 0) netSendCrime(state.wanted);
+    }
+
+    var seenCars = {}, seenCops = {};
+    var list = m.cars || [];
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (!e || e.length < 4) continue;
+      var id = String(e[0]);
+      var x = Number(e[1]), z = Number(e[2]), yaw = Number(e[3]);
+      if (!isFinite(x) || !isFinite(z) || !isFinite(yaw)) continue;
+      seenCars[id] = 1;
+      var car = net.worldCars[id];
+      if (!car) {
+        car = net.worldCars[id] = {
+          id: id, net: true,
+          wx: x, wz: z, wyaw: yaw,
+          tx: x, tz: z, tyaw: yaw,
+          spd: 0, stun: 0, miss: 0, hp: 100,
+          color: [0.6, 0.6, 0.6]
+        };
+      }
+      car.tx = x; car.tz = z; car.tyaw = yaw;
+      car.miss = 0;
+      if (e.length >= 7) {
+        car.color = [
+          clamp(Number(e[4]) / 255, 0, 1) || 0,
+          clamp(Number(e[5]) / 255, 0, 1) || 0,
+          clamp(Number(e[6]) / 255, 0, 1) || 0
+        ];
+      }
+      if (e.length >= 8) {
+        var chp = Number(e[7]);
+        if (isFinite(chp)) car.hp = clamp(chp, 0, 100);
+      }
+    }
+    for (var cid in net.worldCars) {
+      if (seenCars[cid]) continue;
+      var old = net.worldCars[cid];
+      old.miss = (old.miss || 0) + 1;
+      if (old.miss > 3) delete net.worldCars[cid];
+    }
+
+    var cops = m.cops || [];
+    for (var j = 0; j < cops.length; j++) {
+      var ce = cops[j];
+      if (!ce || ce.length < 4) continue;
+      var cid2 = String(ce[0]);
+      var cx = Number(ce[1]), cz = Number(ce[2]), ca = Number(ce[3]);
+      if (!isFinite(cx) || !isFinite(cz) || !isFinite(ca)) continue;
+      seenCops[cid2] = 1;
+      var cop = net.worldCops[cid2];
+      if (!cop) {
+        cop = net.worldCops[cid2] = {
+          id: cid2, net: true,
+          x: cx, z: cz, angle: ca,
+          tx: cx, tz: cz, tangle: ca,
+          speed: 0, r: 1.9, flash: Math.random() * 9,
+          seen: false, leaving: false, miss: 0
+        };
+      }
+      cop.tx = cx; cop.tz = cz; cop.tangle = ca;
+      cop.leaving = !!ce[4];
+      cop.miss = 0;
+    }
+    for (var oid in net.worldCops) {
+      if (seenCops[oid]) continue;
+      var oc = net.worldCops[oid];
+      oc.miss = (oc.miss || 0) + 1;
+      if (oc.miss > 3) delete net.worldCops[oid];
+    }
+
+    netRebuildNetWorld();
+  }
+
+  function netWorldTick(dt) {
+    if (net.role !== 'guest') return;
+    var k = 1 - Math.exp(-11 * dt);
+    var id;
+    for (id in net.worldCars) {
+      var c = net.worldCars[id];
+      if (c.stun > 0) c.stun = Math.max(0, c.stun - dt);
+      var dx = c.tx - c.wx, dz = c.tz - c.wz;
+      var d2 = dx * dx + dz * dz;
+      if (d2 > 70 * 70) {
+        c.wx = c.tx; c.wz = c.tz; c.wyaw = c.tyaw; c.spd = 0;
+      } else {
+        c.wx += dx * k; c.wz += dz * k;
+        c.wyaw = angNorm(c.wyaw + angNorm(c.tyaw - c.wyaw) * k);
+        c.spd = Math.min(42, Math.sqrt(d2) / Math.max(dt, 0.0001));
+      }
+    }
+    for (id in net.worldCops) {
+      var cp = net.worldCops[id];
+      cp.flash += dt;
+      var cx = cp.tx - cp.x, cz = cp.tz - cp.z;
+      var cd = cx * cx + cz * cz;
+      if (cd > 80 * 80) {
+        cp.x = cp.tx; cp.z = cp.tz; cp.angle = cp.tangle; cp.speed = 0;
+      } else {
+        cp.speed = Math.min(42, Math.sqrt(cd) / Math.max(dt, 0.0001));
+        cp.x += cx * k; cp.z += cz * k;
+        cp.angle = angNorm(cp.angle + angNorm(cp.tangle - cp.angle) * k);
+      }
+    }
+  }
+
+  // Guests do their own busted + "cops can see me" checks against synced police.
+  function netGuestCops(dt) {
+    if (net.role !== 'guest') return;
+    var P = state.player;
+    if (!P || state.busted > 0) return;
+    var px = P.car ? P.car.x : P.x;
+    var pz = P.car ? P.car.z : P.z;
+    state.seen = false;
+    for (var id in net.worldCops) {
+      var c = net.worldCops[id];
+      if (c.leaving) continue;
+      var sees = copCanSee(c, px, pz);
+      c.seen = sees;
+      if (sees) state.seen = true;
+      if (state.busted <= 0 && dist2(c.x, c.z, px, pz) < 4.2 * 4.2 &&
+          lineOfSight(c.x, c.z, px, pz)) {
+        busted();
+        break;
+      }
+    }
+  }
+
+  // Leaving / losing the room: drop sync proxies and go back to local traffic.
+  function netWorldExit() {
+    var wasGuest = net.role === 'guest';
+    net.worldCars = {};
+    net.worldCops = {};
+    net.worldReady = false;
+    net.worldAccum = 0;
+    if (!wasGuest) return;
+    state.cars.length = 0;
+    state.cops.length = 0;
+    state.bullets.length = 0;
+    for (var i = 0; i < 26; i++) state.cars.push(makeTrafficCar());
   }
 
   function netStateMsg() {
@@ -1177,7 +2345,7 @@
     var px = P.car ? P.car.x : P.x;
     var pz = P.car ? P.car.z : P.z;
     return {
-      t: 's', from: netSelfId(), n: net.name, c: net.color,
+      t: 's', from: netSelfId(), n: sanitizeName(net.name), c: net.color,
       x: netRound(px), z: netRound(pz),
       a: netRound(P.car ? P.car.angle : P.angle, 3),
       car: P.car ? 1 : 0,
@@ -1226,7 +2394,7 @@
     if (typeof m.hp === 'number' && isFinite(m.hp)) c.hp = clamp(m.hp, 0, 100);
     if (typeof m.w === 'number' && isFinite(m.w)) c.wanted = m.w;
     c.busted = m.b ? 1 : 0;
-    if (m.n) c.name = String(m.n).substr(0, 14);
+    if (m.n) c.name = sanitizeName(m.n, 'PLAYER');
     if (m.c && m.c.length === 3 && isFinite(m.c[0]) && isFinite(m.c[1]) && isFinite(m.c[2])) {
       c.color = [clamp(m.c[0], 0, 1), clamp(m.c[1], 0, 1), clamp(m.c[2], 0, 1)];
       c.css = 'rgb(' + Math.round(c.color[0] * 255) + ',' + Math.round(c.color[1] * 255) + ',' + Math.round(c.color[2] * 255) + ')';
@@ -1300,6 +2468,7 @@
     P.x = m.x; P.z = m.z; P.walk = 0;
     state.busted = 0;
     forceChunksNow(m.x, m.z);
+    antiIgnore(1500);
     flash('SPAWNED NEAR HOST');
   }
 
@@ -1326,8 +2495,65 @@
       if (m.from === netSelfId()) return;
       netRemoteShot(m);
       if (net.role === 'host') netRelay(m, conn);
+    } else if (m.t === 'w') {
+      netApplyWorld(m);
+    } else if (m.t === 'c') {
+      if (net.role !== 'host') return;
+      var cc = net.clients[m.from];
+      if (cc) {
+        var cw = Number(m.w);
+        if (isFinite(cw)) cc.wanted = clamp(Math.round(cw), 0, 5);
+        if (cc.wanted > 0) {
+          state.copFocus = m.from;
+          state.copCooldown = 0;
+          for (var ci = 0; ci < state.cops.length; ci++) state.cops[ci].leaving = false;
+        }
+      }
+    } else if (m.t === 'ck') {
+      if (net.role !== 'host') return;
+      var killId = String(m.id);
+      for (var ki = 0; ki < state.cops.length; ki++) {
+        if (String(state.cops[ki].id) === killId) { state.cops.splice(ki, 1); break; }
+      }
+    } else if (m.t === 'dc') {
+      if (net.role !== 'host') return;
+      var dcId = String(m.id);
+      var dcDmg = clamp(Number(m.d) || 0, 1, 60);
+      for (var di = 0; di < state.cars.length; di++) {
+        var dcar = state.cars[di];
+        if (String(dcar.id) !== dcId) continue;
+        damageTrafficCar(dcar, dcDmg, false);
+        break;
+      }
+    } else if (m.t === 'jk') {
+      if (net.role !== 'host') return;
+      var jackId = String(m.id);
+      var jc = net.clients[m.from];
+      for (var ji = 0; ji < state.cars.length; ji++) {
+        var jcar = state.cars[ji];
+        if (String(jcar.id) !== jackId) continue;
+        if (jc) {
+          var jp = trafficPos(jcar);
+          if (dist2(jp.x, jp.z, jc.x, jc.z) > 12 * 12) break;
+        }
+        state.cars.splice(ji, 1);
+        break;
+      }
+    } else if (m.t === 'sp') {
+      // Spawn requests are a cheat-panel affordance, not normal gameplay.
+      // They stay disabled online so a guest cannot alter the host's world.
+      return;
+    } else if (m.t === 'kc') {
+      // "kill all cops" is also cheat-only; ignore it in online rooms.
+      return;
     } else if (m.t === 'warp') {
       netApplyWarp(m);
+    } else if (m.t === 'chat') {
+      var ctext = sanitizeChat(m.text);
+      var cname = sanitizeName(m.n || m.from || 'PLAYER', 'PLAYER');
+      var cout = { t: 'chat', from: m.from, n: cname, text: ctext };
+      if (ctext) chatAdd(m.n || m.from || 'PLAYER', ctext);
+      if (net.role === 'host') netRelay(cout, conn);
     } else if (m.t === 'bye') {
       if (m.from && net.clients[m.from]) delete net.clients[m.from];
       if (net.role === 'host') netRelay(m, conn);
@@ -1340,6 +2566,13 @@
     if (net.sendAccum >= 1 / NET_HZ) {
       net.sendAccum = 0;
       netSendState();
+    }
+    if (net.role === 'host' && net.conns.length > 0) {
+      net.worldAccum += dt;
+      if (net.worldAccum >= 1 / NET_WORLD_HZ) {
+        net.worldAccum = 0;
+        netSendWorld(null);
+      }
     }
     var k = 1 - Math.exp(-13 * dt);
     for (var id in net.clients) {
@@ -1369,6 +2602,13 @@
 
   function netUpdateStatus() {
     var room = $('mpRoomWrap'), leave = $('mpLeave');
+    antiLoadBlock();
+    if (antiBlockRemaining() > 0) {
+      if (room) room.classList.add('hidden');
+      if (leave) leave.classList.add('hidden');
+      netSetStatus('ONLINE BLOCKED \u2014 ' + antiBlockText(), 'err');
+      return;
+    }
     if (net.role === 'off') {
       if (room) room.classList.add('hidden');
       if (leave) leave.classList.add('hidden');
@@ -1387,6 +2627,7 @@
   }
 
   function netResetState() {
+    netWorldExit();
     net.conns.length = 0;
     net.hostConn = null;
     net.clients = {};
@@ -1469,6 +2710,7 @@
     function ready() {
       netUpdateStatus();
       netSendState(conn);
+      netSendWorld(conn);
       netSendWarp(conn);
       flash('PLAYER JOINED');
     }
@@ -1492,12 +2734,16 @@
   function netJoin(code) {
     code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (code.length < 4) { netSetStatus('enter a room code', 'err'); return; }
+    if (!antiCanPlayOnline()) return;
     if (net.role !== 'off') netLeave();
     net.name = netName();
     net.color = netPickColor();
     net.role = 'guest';
     net.connecting = true;
     net.code = code;
+    anti.wasOnline = true;
+    anti.moneyLog = [];
+    antiIgnore(1500);
     netUpdateStatus();
     netSetStatus('connecting to ' + code + '\u2026');
 
@@ -1538,10 +2784,14 @@
 
   function netHost() {
     if (net.role !== 'off') netLeave();
+    if (!antiCanPlayOnline()) return;
     net.name = netName();
     net.color = netPickColor();
     net.role = 'host';
     net.connecting = true;
+    anti.wasOnline = true;
+    anti.moneyLog = [];
+    antiIgnore(1500);
     netUpdateStatus();
     netSetStatus('creating room\u2026');
     netMakeHost(0);
@@ -1623,7 +2873,9 @@
       'HEALTH <b>' + Math.round(clamp(P.hp, 0, 100)) + '</b><br>' +
       'WANTED <b>' + wanted + '</b><br>' +
       'SPEED <b>' + speedText(P.car ? Math.abs(P.car.speed) : 0) + '</b><br>' +
-      'SCORE <b>$' + Math.round(state.score) + '</b>';
+      'SCORE <b>$' + Math.round(state.score) + '</b><br>' +
+      'PLAYTIME <b>' + formatPlaytime(stats ? stats.playtime : 0) + '</b>' +
+      (antiBlockRemaining() > 0 ? '<br>ONLINE <span class="warn">BLOCKED ' + antiBlockText() + '</span>' : '');
   }
 
   function setSpeedUnits(u) {
@@ -1693,9 +2945,17 @@
     net.name = netLoadName();
     if (nameEl) {
       nameEl.value = net.name;
+      var syncName = function () {
+        var clean = sanitizeName(nameEl.value, 'PLAYER');
+        if (nameEl.value !== clean) nameEl.value = clean;
+        net.name = clean;
+        netSaveName(clean);
+      };
       nameEl.addEventListener('input', function () {
-        netSaveName(nameEl.value.trim().substr(0, 14));
+        netSaveName(sanitizeName(nameEl.value, 'PLAYER'));
       });
+      nameEl.addEventListener('change', syncName);
+      nameEl.addEventListener('blur', syncName);
     }
 
     var open = $('mpOpen');
@@ -1767,8 +3027,15 @@
         var dmg = Math.min(28, (impact - 10) * 0.55);
         if (dmg > 0) {
           P.hp -= dmg;
+          C.hp = Math.max(0, (typeof C.hp === 'number' ? C.hp : 100) - dmg * 1.15);
           addParts(C.x, 1.0, C.z, 1.0, 0.78, 0.32, 8, 12, 0.45);
           flash('CRASH  -' + Math.round(dmg));
+          if (C.hp <= 0) {
+            explodeCar(C.x, C.z);
+            flash('CAR WRECKED');
+            wasted();
+            return impact;
+          }
           if (P.hp <= 0) { P.hp = 0; wasted(); return impact; }
         }
       }
@@ -1799,6 +3066,20 @@
     return true;
   }
 
+  // Merges keyboard, touch joystick and gamepad into one movement vector.
+  function inputMove() {
+    if (chatOpen) return { x: 0, z: 0 };
+    var ix = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+    var iz = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+    ix += touch.moveX + pad.moveX;
+    iz -= touch.moveY + pad.moveY;
+    return { x: clamp(ix, -1, 1), z: clamp(iz, -1, 1) };
+  }
+
+  function inputSprint() {
+    return !!(keys['ShiftLeft'] || keys['ShiftRight'] || touch.sprint || pad.sprint);
+  }
+
   function updatePlayer(dt) {
     var P = state.player;
     if (!P || state.busted > 0) return;
@@ -1808,22 +3089,37 @@
 
     if (P.car) {
       var C = P.car;
-      var fwd = keys['KeyW'] || keys['ArrowUp'];
-      var back = keys['KeyS'] || keys['ArrowDown'];
-      var left = keys['KeyA'] || keys['ArrowLeft'];
-      var right = keys['KeyD'] || keys['ArrowRight'];
+      if (typeof C.hp !== 'number' || !isFinite(C.hp)) C.hp = 100;
+      var mv = inputMove();
+      var throttle = mv.z;
+      var steer = mv.x;
+      var handbrake = !!(keys['Space'] || pad.sprint);
 
-      if (fwd && !back) C.speed += 22 * dt;
-      else if (back && !fwd) C.speed -= 26 * dt;
-      else C.speed *= Math.exp(-1.7 * dt);
-      if (back && C.speed > 3) C.speed -= 30 * dt;
-      C.speed = clamp(C.speed, -12, 34);
-
-      var steer = (right ? 1 : 0) - (left ? 1 : 0);
-      if (Math.abs(C.speed) > 0.4) {
-        var sgn = C.speed > 0 ? 1 : -1;
-        C.angle -= steer * 2.1 * dt * sgn * Math.min(1, Math.abs(C.speed) / 7);
+      if (throttle > 0.08) {
+        var accel = 24 * (1 - clamp(Math.abs(C.speed) / 48, 0, 0.82));
+        C.speed += accel * throttle * dt;
+      } else if (throttle < -0.08) {
+        if (C.speed > 1.5) C.speed += 34 * throttle * dt;  // brake
+        else C.speed += 14 * throttle * dt;                 // reverse
+      } else {
+        C.speed *= Math.exp(-0.55 * dt);
       }
+
+      // rolling resistance, then optional handbrake
+      if (Math.abs(C.speed) > 0.02) {
+        C.speed -= Math.sign(C.speed) * (0.9 + Math.abs(C.speed) * 0.035) * dt;
+      } else C.speed = 0;
+      if (handbrake) C.speed *= Math.exp(-3.4 * dt);
+      C.speed = clamp(C.speed, -14, 40);
+
+      if (Math.abs(C.speed) > 0.3) {
+        var sgn = C.speed > 0 ? 1 : -1;
+        var grip = clamp(Math.abs(C.speed) / 6, 0, 1);
+        var rate = 2.4 * grip * (1 - clamp(Math.abs(C.speed) / 64, 0, 0.42));
+        if (handbrake) rate *= 1.5;
+        C.angle -= steer * rate * dt * sgn;
+      }
+      C.steer = lerp(typeof C.steer === 'number' ? C.steer : 0, steer, Math.min(1, dt * 9));
 
       var nx = C.x + Math.sin(C.angle) * C.speed * dt;
       var nz = C.z + Math.cos(C.angle) * C.speed * dt;
@@ -1836,6 +3132,12 @@
         if (pw > 12) {
           addParts(C.x, 0.9, C.z, 0.75, 0.75, 0.75, 6, 9, 0.45);
           P.hp -= pw * 0.45;
+          C.hp = Math.max(0, C.hp - pw * 0.85);
+          if (C.hp <= 0) {
+            addParts(C.x, 1.0, C.z, 1.0, 0.45, 0.12, 18, 16, 0.8);
+            flash('CAR WRECKED');
+            return wasted();
+          }
           if (P.hp <= 0) return wasted();
         }
         C.speed *= -0.24;
@@ -1851,7 +3153,10 @@
         var tvx = tc.stun > 0 ? 0 : Math.sin(tp.yaw) * tc.spd;
         var tvz = tc.stun > 0 ? 0 : Math.cos(tp.yaw) * tc.spd;
         var timp = collideCarWithObstacle(tp.x, tp.z, 1.75, tvx, tvz);
-        if (timp > 2.5) tc.stun = Math.max(tc.stun, 0.65);
+        if (timp > 2.5) {
+          if (tc.stun <= 0 && timp > 9) damageTrafficCar(tc, (timp - 8) * 2.4, true);
+          tc.stun = Math.max(tc.stun, 0.65);
+        }
       }
       // parked cars
       for (var pi = 0; pi < state.parked.length; pi++) {
@@ -1882,8 +3187,9 @@
         if (!pd.dead && dist2(pd.x, pd.z, C.x, C.z) < 3.1 * 3.1 && Math.abs(C.speed) > 5) killPed(pd);
       }
     } else {
-      var ix = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
-      var iz = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+      var mv2 = inputMove();
+      var ix = mv2.x;
+      var iz = mv2.z;
 
       if (ix !== 0 || iz !== 0) {
         var cy = camera.yaw;
@@ -1894,7 +3200,7 @@
         var ml = Math.hypot(mx, mz) || 1;
         mx /= ml; mz /= ml;
 
-        var sp = (keys['ShiftLeft'] || keys['ShiftRight']) ? 8.6 : 4.6;
+        var sp = inputSprint() ? 8.6 : 4.6;
         var want = Math.atan2(mx, mz);
         P.angle = angNorm(P.angle + angNorm(want - P.angle) * Math.min(1, dt * 15));
         moveCircle(P, mx * sp * dt, mz * sp * dt, P.r);
@@ -1935,9 +3241,12 @@
     var P = state.player;
     var px = P.car ? P.car.x : P.x;
     var pz = P.car ? P.car.z : P.z;
+    // host keeps the streets alive around every player, not just itself
+    var anchors = netPlayerAnchors();
 
     for (var n = state.cars.length - 1; n >= 0; n--) {
       var c = state.cars[n];
+      if (!c) { state.cars.splice(n, 1); continue; }
       if (c.stun > 0) {
         c.stun = Math.max(0, c.stun - dt);
       } else {
@@ -1960,10 +3269,17 @@
         }
       }
       var pp = trafficPos(c);
-      if (dist2(pp.x, pp.z, px, pz) > 470 * 470) state.cars.splice(n, 1);
+      if (netAnchorDist2(pp.x, pp.z, anchors) > 470 * 470) state.cars.splice(n, 1);
     }
 
-    while (state.cars.length < 26) state.cars.push(makeTrafficCar());
+    var target = 26;
+    if (net.role === 'host' && net.conns.length > 0) {
+      target = Math.min(46, 26 + net.conns.length * 8);
+    }
+    while (state.cars.length < target) {
+      var a = anchors.length ? anchors[(Math.random() * anchors.length) | 0] : { x: px, z: pz };
+      state.cars.push(makeTrafficCar(a.x, a.z));
+    }
   }
 
   function updatePeds(dt) {
@@ -2002,10 +3318,11 @@
     while (state.peds.length < 70) state.peds.push(makePed());
   }
 
-  function copCanSee(c, tx, tz) {
+  function copCanSee(c, tx, tz, w) {
     var dx = tx - c.x, dz = tz - c.z;
     var d2 = dx * dx + dz * dz;
-    var range = 155 + state.wanted * 12;
+    var wanted = (typeof w === 'number' && isFinite(w)) ? w : state.wanted;
+    var range = 155 + wanted * 12;
     if (d2 > range * range) return false;
     var d = Math.sqrt(d2) || 1;
     if (d > 7) {
@@ -2015,33 +3332,60 @@
     return lineOfSight(c.x, c.z, tx, tz);
   }
 
+  function netCopTarget(c) {
+    var P = state.player;
+    var host = {
+      id: '', guest: false, wanted: state.wanted,
+      x: P ? (P.car ? P.car.x : P.x) : 0,
+      z: P ? (P.car ? P.car.z : P.z) : 0
+    };
+    if (c.target) {
+      var cl = net.clients[c.target];
+      if (cl && !cl.busted && cl.wanted > 0) {
+        return { id: c.target, guest: true, wanted: cl.wanted, x: cl.x, z: cl.z };
+      }
+      c.target = '';
+    }
+    if (state.wanted > 0) return host;
+    var best = null, bd = Infinity;
+    for (var id in net.clients) {
+      var g = net.clients[id];
+      if (!g || g.busted || g.wanted <= 0) continue;
+      var gd = dist2(g.x, g.z, c.x, c.z);
+      if (gd < bd) { bd = gd; best = { id: id, guest: true, wanted: g.wanted, x: g.x, z: g.z }; }
+    }
+    return best || host;
+  }
+
   function updateCops(dt) {
     var P = state.player;
-    var tx = P.car ? P.car.x : P.x;
-    var tz = P.car ? P.car.z : P.z;
-    var maxS = 21 + state.wanted * 2.6;
+    if (!P) return;
     state.seen = false;
 
     for (var i = state.cops.length - 1; i >= 0; i--) {
       var c = state.cops[i];
+      if (!c) { state.cops.splice(i, 1); continue; }
+      var T = netCopTarget(c);
+      var w = Math.max(0, T.wanted || 0);
+      var maxS = 21 + w * 2.6;
       c.flash += dt;
 
       if (c.leaving) {
         c.leaveT += dt;
-        var away = Math.atan2(c.x - tx, c.z - tz);
+        var away = Math.atan2(c.x - T.x, c.z - T.z);
         c.angle = angNorm(c.angle + clamp(angNorm(away - c.angle), -1.8 * dt, 1.8 * dt));
         c.speed = lerp(c.speed, 17, 1 - Math.exp(-1.5 * dt));
         moveCircle(c, Math.sin(c.angle) * c.speed * dt, Math.cos(c.angle) * c.speed * dt, c.r);
-        if (c.leaveT > 9 || dist2(c.x, c.z, tx, tz) > 700 * 700) state.cops.splice(i, 1);
+        if (c.leaveT > 9 || dist2(c.x, c.z, T.x, T.z) > 700 * 700) state.cops.splice(i, 1);
         continue;
       }
 
-      var canSee = copCanSee(c, tx, tz);
-      c.seen = canSee;
+      var canSee = copCanSee(c, T.x, T.z, w);
+      c.seen = canSee && !T.guest;
       if (canSee) {
-        state.seen = true;
-        c.tx = tx; c.tz = tz;
-        c.lx = tx; c.lz = tz;
+        if (!T.guest) state.seen = true;
+        c.tx = T.x; c.tz = T.z;
+        c.lx = T.x; c.lz = T.z;
         c.searchT = 0;
         c.wanderT = 0;
       } else {
@@ -2060,7 +3404,7 @@
       var want = Math.atan2(c.tx - c.x, c.tz - c.z);
       c.angle = angNorm(c.angle + clamp(angNorm(want - c.angle), -2.6 * dt, 2.6 * dt));
 
-      var d = Math.sqrt(dist2(c.x, c.z, tx, tz));
+      var d = Math.sqrt(dist2(c.x, c.z, T.x, T.z));
       var targetS = canSee ? (d > 45 ? maxS : maxS * 0.72) : maxS * 0.8;
       c.speed = lerp(c.speed, targetS, 1 - Math.exp(-1.9 * dt));
 
@@ -2072,7 +3416,9 @@
         c.tz = c.lz + rand(-40, 40);
       }
 
-      if (state.busted <= 0 && dist2(c.x, c.z, tx, tz) < 4.0 * 4.0 && lineOfSight(c.x, c.z, tx, tz)) busted();
+      // only the host can bust itself; guests run their own local busted check
+      if (!T.guest && state.busted <= 0 &&
+          dist2(c.x, c.z, T.x, T.z) < 4.0 * 4.0 && lineOfSight(c.x, c.z, T.x, T.z)) busted();
       if (d > 950) state.cops.splice(i, 1);
     }
   }
@@ -2105,6 +3451,19 @@
       // swept target test (segment-to-point distance) — ghosts are remote tracers
       if (!b.ghost) {
         var hit = false;
+        for (var bci = 0; bci < state.cars.length; bci++) {
+          var bc = state.cars[bci];
+          if (!bc) continue;
+          var bp = trafficPos(bc);
+          if (segDist2(ox, oz, b.x, b.z, bp.x, bp.z) < 2.0 * 2.0) {
+            addParts(bp.x, 0.9, bp.z, 1.0, 0.55, 0.18, 7, 10, 0.4);
+            damageTrafficCar(bc, 50, true);
+            hit = true;
+            break;
+          }
+        }
+        if (hit) { state.bullets.splice(i, 1); continue; }
+
         for (var p = 0; p < state.peds.length; p++) {
           var pd = state.peds[p];
           if (!pd.dead && segDist2(ox, oz, b.x, b.z, pd.x, pd.z) < 0.85 * 0.85) {
@@ -2117,9 +3476,17 @@
 
         for (var c = 0; c < state.cops.length; c++) {
           var cp = state.cops[c];
+          if (!cp) continue;
           if (segDist2(ox, oz, b.x, b.z, cp.x, cp.z) < 2.2 * 2.2) {
             addParts(cp.x, 1.1, cp.z, 1.0, 0.45, 0.15, 14, 14, 0.6);
-            state.cops.splice(c, 1);
+            if (cp.net && net.role === 'guest') {
+              // host owns the police; ask it to remove this cruiser
+              netSendCopKill(cp.id);
+              delete net.worldCops[String(cp.id)];
+              netRebuildNetWorld();
+            } else {
+              state.cops.splice(c, 1);
+            }
             crime(2);
             state.score += 250;
             hit = true;
@@ -2144,6 +3511,23 @@
     }
   }
 
+  function netWantedDemand() {
+    var list = [];
+    var P = state.player;
+    if (P && state.wanted > 0 && state.busted <= 0) {
+      list.push({
+        id: '', wanted: state.wanted,
+        x: P.car ? P.car.x : P.x, z: P.car ? P.car.z : P.z
+      });
+    }
+    for (var id in net.clients) {
+      var c = net.clients[id];
+      if (!c || c.busted || c.wanted <= 0) continue;
+      list.push({ id: id, wanted: Math.min(5, c.wanted), x: c.x, z: c.z });
+    }
+    return list;
+  }
+
   function updateWanted(dt) {
     if (state.busted > 0) return;
 
@@ -2164,28 +3548,43 @@
       state.heat = 0;
     }
 
+    // guests only track their own heat; the host runs every cruiser
+    if (net.role === 'guest') return;
+
+    var demand = netWantedDemand();
+    var maxW = 0, focus = null;
+    for (var q = 0; q < demand.length; q++) {
+      if (demand[q].wanted > maxW) { maxW = demand[q].wanted; focus = demand[q]; }
+    }
+    if (state.copFocus) {
+      for (var f = 0; f < demand.length; f++) {
+        if (demand[f].id === state.copFocus) { focus = demand[f]; break; }
+      }
+    }
+    state.copFocus = focus ? focus.id : '';
+
     var active = 0;
     for (var i = 0; i < state.cops.length; i++) {
       if (!state.cops[i].leaving) active++;
     }
 
     state.copCooldown -= dt;
-    if (state.wanted > 0 && active < state.wanted && state.copCooldown <= 0) {
-      spawnCop();
-      state.copCooldown = Math.max(0.55, 1.8 - state.wanted * 0.2);
+    if (maxW > 0 && active < maxW && state.copCooldown <= 0) {
+      spawnCop(focus);
+      state.copCooldown = Math.max(0.55, 1.8 - maxW * 0.2);
     }
 
-    if (active > state.wanted) {
+    if (active > maxW) {
       state.copRemoveTimer -= dt;
       if (state.copRemoveTimer <= 0) {
         state.copRemoveTimer = 1.2;
         var idx = -1, far = -1;
         var P = state.player;
-        var px = P.car ? P.car.x : P.x;
-        var pz = P.car ? P.car.z : P.z;
+        var fx = focus ? focus.x : (P.car ? P.car.x : P.x);
+        var fz = focus ? focus.z : (P.car ? P.car.z : P.z);
         for (var j = 0; j < state.cops.length; j++) {
           if (state.cops[j].leaving) continue;
-          var dc = dist2(state.cops[j].x, state.cops[j].z, px, pz);
+          var dc = dist2(state.cops[j].x, state.cops[j].z, fx, fz);
           if (dc > far) { far = dc; idx = j; }
         }
         if (idx >= 0) state.cops[idx].leaving = true;
@@ -2194,7 +3593,9 @@
   }
 
   function killPed(p) {
+    if (!p || p.dead) return;
     p.dead = true;
+    spawnRagdoll(p.x, p.z, p.dir, p.shirt, p.skin, 4 + rand(0, 5));
     addBlood(p.x, p.z);
     addParts(p.x, 1.0, p.z, 0.6, 0.06, 0.06, 8, 8, 0.5);
     crime(1);
@@ -2218,6 +3619,9 @@
     state.busted = 2.6;
     state.bustedText = 'WASTED';
     state.player.hp = 0;
+    var P = state.player;
+    spawnRagdoll(P.car ? P.car.x : P.x, P.car ? P.car.z : P.z,
+      P.car ? P.car.angle : P.angle, [0.96, 0.96, 0.96], [0.85, 0.66, 0.5], 7);
     flash('WASTED');
   }
 
@@ -2228,19 +3632,23 @@
     var z = Math.round((state.player.z + Math.sin(a) * d) / CELL) * CELL;
     P.x = x; P.z = z;
     state.player = P;
-    state.cops.length = 0;
+    if (net.role !== 'guest') state.cops.length = 0;
     state.bullets.length = 0;
     state.parts.length = 0;
+    state.ragdolls.length = 0;
     state.wanted = 0;
     state.heat = 0;
     state.busted = 0;
+    if (net.role === 'guest') netSendCrime(0);
     forceChunksNow(x, z);
+    antiIgnore(1500);
     camera.yaw = rand(0, TAU);
     flash('BACK ON THE STREETS');
   }
 
   function update(dt) {
     state.t += dt;
+    statsTick(dt);
 
     if (state.busted > 0) {
       state.busted -= dt;
@@ -2254,16 +3662,26 @@
     state.msgT = Math.max(0, state.msgT - dt);
     state.hintT += dt;
 
-    if (mouse.down) shoot();
+    if (mouse.down || touch.shoot || pad.fire) shoot();
+
+    var syncedWorld = net.role === 'guest' && net.worldReady;
+    if (syncedWorld) netWorldTick(dt);
 
     updatePlayer(dt);
-    updateTraffic(dt);
+    if (syncedWorld) {
+      netGuestCops(dt);
+    } else {
+      updateTraffic(dt);
+      if (net.role !== 'guest') updateCops(dt);
+    }
     updatePeds(dt);
-    updateCops(dt);
     updateBullets(dt);
     updateParts(dt);
+    updateRagdolls(dt);
     updateWanted(dt);
     netTick(dt);
+    antiTick(dt);
+    radioUpdate(dt);
     updateCamera(dt);
 
     var p = state.player;
@@ -2277,11 +3695,21 @@
   var view = new Float32Array(16);
   var vp = new Float32Array(16);
 
-  function drawCarBoxes(x, z, yaw, col, isCop, t) {
+  function drawCarBoxes(x, z, yaw, col, isCop, t, hp, steer) {
     var fx = Math.sin(yaw), fz = Math.cos(yaw);
     var rx = Math.cos(yaw), rz = -Math.sin(yaw);
 
     addShadow(x, z, 3.1, 5.4, 0.30, yaw);
+
+    // four wheels (simple boxes, front pair turns with the steering input)
+    var wheel = [0.055, 0.055, 0.065];
+    var st = steer || 0;
+    var wf = 1.35, wr = -1.35, ws = 0.94;
+    addBox(x + fx * wf + rx * ws, 0.02, z + fz * wf + rz * ws, 0.36, 0.56, 0.56, wheel[0], wheel[1], wheel[2], 1, yaw + st * 0.5, 0);
+    addBox(x + fx * wf - rx * ws, 0.02, z + fz * wf - rz * ws, 0.36, 0.56, 0.56, wheel[0], wheel[1], wheel[2], 1, yaw + st * 0.5, 0);
+    addBox(x + fx * wr + rx * ws, 0.02, z + fz * wr + rz * ws, 0.36, 0.56, 0.56, wheel[0], wheel[1], wheel[2], 1, yaw, 0);
+    addBox(x + fx * wr - rx * ws, 0.02, z + fz * wr - rz * ws, 0.36, 0.56, 0.56, wheel[0], wheel[1], wheel[2], 1, yaw, 0);
+
     addBox(x, 0.34, z, 2.0, 0.78, 4.2, col[0], col[1], col[2], 1, yaw, 0);
     addBox(x, 1.12, z, 1.72, 0.66, 2.1, 0.09, 0.11, 0.14, 1, yaw, 0);
 
@@ -2292,6 +3720,16 @@
     var tx = x - fx * 2.13, tz = z - fz * 2.13;
     addBox(tx + rx * 0.66, 0.78, tz + rz * 0.66, 0.34, 0.22, 0.1, 0.85, 0.08, 0.08, 1, yaw, 0);
     addBox(tx - rx * 0.66, 0.78, tz - rz * 0.66, 0.34, 0.22, 0.1, 0.85, 0.08, 0.08, 1, yaw, 0);
+
+    // damaged cars smoke and burn a little
+    if (typeof hp === 'number' && hp < 40) {
+      var flick = 0.18 + (hp < 15 ? 0.22 : 0.08);
+      var puff = 0.55 + Math.sin(state.t * 7 + x) * 0.12;
+      addBox(x + Math.sin(state.t * 2.3 + z) * 0.25, 1.55 + (state.t * 0.6 % 1.2), z + Math.cos(state.t * 2.1 + x) * 0.25,
+        puff, puff, puff, 0.25, 0.25, 0.26, 1, 0, 0);
+      if (hp < 15) addBox(x, 0.9, z, 0.7, 0.55, 0.7, 0.95, 0.38 + Math.sin(state.t * 20) * 0.12, 0.08, 1, 0, 0);
+      addBox(x + Math.sin(state.t * 5) * 0.3, 1.3, z + Math.cos(state.t * 4) * 0.3, 0.38 + flick, 0.38 + flick, 0.38 + flick, 1.0, 0.45, 0.12, 1, 0, 0);
+    }
 
     if (isCop) {
       var on = Math.sin(t * 16) > 0;
@@ -2320,7 +3758,7 @@
 
     for (i = 0; i < state.cars.length; i++) {
       p = trafficPos(state.cars[i]);
-      drawCarBoxes(p.x, p.z, p.yaw, state.cars[i].color, false, 0);
+      drawCarBoxes(p.x, p.z, p.yaw, state.cars[i].color, false, 0, state.cars[i].hp);
     }
 
     for (i = 0; i < state.cops.length; i++) {
@@ -2333,6 +3771,14 @@
       drawPedBoxes(p.x, p.z, p.dir, p.shirt, p.skin, p.walk);
     }
 
+    for (i = 0; i < state.ragdolls.length; i++) {
+      var rg = state.ragdolls[i];
+      for (j = 0; j < rg.parts.length; j++) {
+        var rp = rg.parts[j];
+        addBox(rp.x, rp.y, rp.z, rp.w, rp.h, rp.d, rp.r, rp.g, rp.b, 1, rp.yaw, 0);
+      }
+    }
+
     for (var rid in net.clients) {
       var rc = net.clients[rid];
       if (rc.busted) continue;
@@ -2342,7 +3788,7 @@
 
     var P = state.player;
     if (P.car) {
-      drawCarBoxes(P.car.x, P.car.z, P.car.angle, P.car.color, false, 0);
+      drawCarBoxes(P.car.x, P.car.z, P.car.angle, P.car.color, false, 0, P.car.hp, P.car.steer);
     } else {
       drawPedBoxes(P.x, P.z, P.angle, [0.96, 0.96, 0.96], [0.85, 0.66, 0.5], P.walk);
     }
@@ -2563,6 +4009,38 @@
       g.globalAlpha = 1;
     }
 
+    // radio station
+    if (radio.station > 0) {
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.font = '800 11px ui-monospace, Consolas, monospace';
+      g.fillStyle = 'rgba(255,255,255,0.7)';
+      g.fillText('RADIO  ' + RADIO[radio.station].name, 22, 114);
+    }
+
+    // chat log
+    var chatShown = 0;
+    var chatBase = H - (document.body && document.body.classList.contains('touch') ? 348 : 158);
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    g.font = '700 12px ui-monospace, Consolas, monospace';
+    for (var ci = state.chat.length - 1; ci >= 0 && chatShown < 6; ci--) {
+      var cl = state.chat[ci];
+      if (state.t - cl.t > CHAT_LIFE) continue;
+      var line = cl.name + ': ' + cl.text;
+      if (line.length > 72) line = line.substr(0, 71) + '\u2026';
+      var ly = chatBase - chatShown * 19;
+      var tw = g.measureText(line).width;
+      g.fillStyle = 'rgba(0,0,0,0.48)';
+      roundRect(g, 18, ly - 14, tw + 16, 19, 4);
+      g.fill();
+      g.fillStyle = cl.color;
+      g.fillText(cl.name + ': ', 26, ly);
+      g.fillStyle = 'rgba(255,255,255,0.92)';
+      g.fillText(cl.text, 26 + g.measureText(cl.name + ': ').width, ly);
+      chatShown++;
+    }
+
     // money
     g.font = '700 20px ui-monospace, Consolas, monospace';
     g.textAlign = 'right';
@@ -2720,8 +4198,9 @@
     dt = Math.min(dt, 0.05);
     window.__rafTicks++;
 
+    pollGamepad(dt);
     if (!state.paused) update(dt);
-    else { state.t += dt; netTick(dt); }
+    else { state.t += dt; netTick(dt); antiTick(dt); }
 
     buildDynamic();
     render();
@@ -2733,8 +4212,9 @@
   // headless deterministic step (used for automated verification when rAF is paused)
   function step(dt) {
     dt = dt || 1 / 60;
+    pollGamepad(dt);
     if (!state.paused) update(dt);
-    else netTick(dt);
+    else { netTick(dt); antiTick(dt); }
     buildDynamic();
     render();
     drawHUD();
@@ -2746,8 +4226,17 @@
   resize();
   resetWorld();
   loadSettings();
+  antiLoadBlock();
+  if (loadStats().reset) flash('SAVE RESET \u2014 NEW STATS');
+  if (stats && stats.money > 0) state.score = clamp(stats.money, 0, 1e9);
+  initTouch();
   netInitUI();
   pauseInitUI();
+
+  window.addEventListener('beforeunload', function () { saveStats(true); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) saveStats(true);
+  });
 
   window.__gta = {
     state: state,
@@ -2796,7 +4285,39 @@
     netSelfApplyShot: netSelfApplyShot,
     netSendWarp: netSendWarp,
     netApplyWarp: netApplyWarp,
-    netSpawnNear: netSpawnNear
+    netSpawnNear: netSpawnNear,
+    sanitizeName: sanitizeName,
+    netSendCrime: netSendCrime,
+    netRequestSpawn: netRequestSpawn,
+    netRequestKillCops: netRequestKillCops,
+    netWorldMsg: netWorldMsg,
+    netSendWorld: netSendWorld,
+    netApplyWorld: netApplyWorld,
+    netWorldTick: netWorldTick,
+    netGuestCops: netGuestCops,
+    netWorldExit: netWorldExit,
+    sanitizeChat: sanitizeChat,
+    chatAdd: chatAdd,
+    netSendChat: netSendChat,
+    openChat: chatOpenInput,
+    closeChat: chatCloseInput,
+    radio: radio,
+    radioCycle: radioCycle,
+    damageTrafficCar: damageTrafficCar,
+    explodeCar: explodeCar,
+    spawnRagdoll: spawnRagdoll,
+    stats: stats,
+    saveStats: saveStats,
+    formatPlaytime: formatPlaytime,
+    anti: anti,
+    antiTick: antiTick,
+    antiBan: antiBan,
+    antiCanPlayOnline: antiCanPlayOnline,
+    antiBlockRemaining: antiBlockRemaining,
+    antiBlockText: antiBlockText,
+    touch: touch,
+    pad: pad,
+    pollGamepad: pollGamepad
   };
 
   requestAnimationFrame(frame);
