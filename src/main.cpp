@@ -92,9 +92,6 @@ int runGame(int argc, char** argv) {
   }
 
   unsigned int flags = FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT;
-#if defined(PLATFORM_ANDROID) || defined(PLATFORM_IOS) || defined(PLATFORM_WEB)
-  flags |= FLAG_FULLSCREEN_MODE;
-#endif
   SetConfigFlags(flags);
   InitWindow(1280, 720, "GRAND THEFT OTOMATIC VI");
   SetExitKey(KEY_NULL);
