@@ -22,7 +22,7 @@ jobs:
             archive: linux-x64.tar.gz
           - os: macos-15-intel
             archive: macos-x64.tar.gz
-          - os: macos-14
+          - os: macos-15
             archive: macos-arm64.tar.gz
 
     steps:

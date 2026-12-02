@@ -5,6 +5,16 @@
 #include <cstring>
 #include <string>
 
+#if defined(_WIN32) && defined(_MSC_VER)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #include <raylib.h>
 #include <rlgl.h>
 
@@ -48,7 +58,7 @@ void printHelp() {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int runGame(int argc, char** argv) {
   int smokeFrames = 0;
   const char* shotPath = "gta6_smoke.png";
   bool smokeMenu = false;
@@ -415,3 +425,9 @@ int main(int argc, char** argv) {
   CloseWindow();
   return 0;
 }
+
+int main(int argc, char** argv) { return runGame(argc, argv); }
+
+#if defined(_WIN32) && defined(_MSC_VER)
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { return runGame(__argc, __argv); }
+#endif
