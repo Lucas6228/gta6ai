@@ -1,0 +1,7 @@
+/build*/
+/.vs/
+/cmake-build-*/
+CMakeUserPresets.json
+*.user
+*.suo
+*.log

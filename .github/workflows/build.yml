@@ -1,0 +1,80 @@
+name: Build native game
+
+"on":
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            archive: windows-x64.zip
+          - os: ubuntu-24.04
+            archive: linux-x64.tar.gz
+          - os: macos-15-intel
+            archive: macos-x64.tar.gz
+          - os: macos-14
+            archive: macos-arm64.tar.gz
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev libasound2-dev libssl-dev
+
+      - name: Install macOS WebRTC crypto dependency
+        if: runner.os == 'macOS'
+        run: brew install openssl@3
+
+      - name: Install Windows WebRTC crypto dependency
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openssl:x64-windows-static'
+
+      - name: Configure
+        if: runner.os != 'Windows'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+
+      - name: Configure macOS
+        if: runner.os == 'macOS'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Run self-checks
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path build/Release/gta6.exe -DestinationPath ${{ matrix.archive }}
+
+      - name: Package macOS and Linux
+        if: runner.os != 'Windows'
+        run: cmake -E tar czf "${{ matrix.archive }}" --format=gnutar build/gta6
+
+      - name: Upload game
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gta6-${{ matrix.archive }}
+          path: ${{ matrix.archive }}
+          if-no-files-found: error
