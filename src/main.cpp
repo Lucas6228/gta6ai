@@ -5,16 +5,6 @@
 #include <cstring>
 #include <string>
 
-#if defined(_WIN32) && defined(_MSC_VER)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#endif
-
 #include <raylib.h>
 #include <rlgl.h>
 
@@ -429,5 +419,5 @@ int runGame(int argc, char** argv) {
 int main(int argc, char** argv) { return runGame(argc, argv); }
 
 #if defined(_WIN32) && defined(_MSC_VER)
-int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { return runGame(__argc, __argv); }
+int __stdcall WinMain(void*, void*, char*, int) { return runGame(__argc, __argv); }
 #endif
