@@ -59,6 +59,14 @@ const VehicleDef VEHICLES[VEH_COUNT] = {
      1.60f, 0.50f, 1.90f, 14.0f, 22.0f, 21, false, {}, false, {0.20f, 0.48f, 0.80f}},
     {"super", "SUPERCAR", 96.0f, 15.0f, 46.0f, 112.0f, 3.2f, 100.0f, 1.75f, 2.00f, 0.55f, 4.4f,
      1.55f, 0.44f, 1.70f, 18.0f, 28.0f, 7, false, {}, false, {0.92f, 0.74f, 0.18f}},
+    {"hatch", "HATCHBACK", 36.0f, 12.0f, 20.0f, 46.0f, 2.5f, 66.0f, 1.80f, 1.85f, 0.72f, 3.8f,
+     1.60f, 0.62f, 1.85f, 9.0f, 15.0f, 36, false, {}, false, {0.55f, 0.80f, 0.35f}},
+    {"pickup", "PICKUP", 34.0f, 10.0f, 15.0f, 40.0f, 2.1f, 52.0f, 2.25f, 2.05f, 0.90f, 5.4f,
+     1.80f, 0.80f, 1.90f, 8.0f, 13.0f, 18, false, {}, false, {0.45f, 0.36f, 0.25f}},
+    {"suv", "SUV", 42.0f, 12.0f, 18.0f, 44.0f, 2.2f, 58.0f, 2.10f, 1.95f, 0.95f, 4.9f,
+     1.75f, 0.80f, 2.40f, 9.0f, 14.0f, 24, false, {}, false, {0.20f, 0.25f, 0.30f}},
+    {"taxi", "TAXI", 39.0f, 13.0f, 21.0f, 48.0f, 2.4f, 62.0f, 1.85f, 2.00f, 0.78f, 4.4f,
+     1.72f, 0.66f, 2.15f, 9.0f, 15.0f, 22, false, {0.95f, 0.75f, 0.10f}, true, {0.95f, 0.75f, 0.10f}},
     {"bike", "STREET BIKE", 72.0f, 8.0f, 42.0f, 86.0f, 3.3f, 74.0f, 0.80f, 0.50f, 0.70f, 2.6f,
      0.0f, 0.0f, 0.0f, 16.0f, 26.0f, 6, true, {}, false, {0.80f, 0.20f, 0.16f}},
     {"blackbird", "BLACKBIRD", 134.1f, 8.0f, 64.0f, 150.0f, 3.6f, 92.0f, 0.75f, 0.50f, 0.68f, 2.7f,
@@ -1246,14 +1254,15 @@ void Game::updateWanted(float dt) {
     if (!c.leaving) active++;
   }
 
+  const int copCap = maxW > 0 ? maxW + 2 : 0;
   s.copCooldown -= dt;
-  if (maxW > 0 && active < maxW && s.copCooldown <= 0.0f) {
+  if (active < copCap && s.copCooldown <= 0.0f) {
     const RemotePlayer* target = (focus && focus->id != 0) ? findRemote(focus->id) : nullptr;
     spawnCop(target, focus && focus->id != 0, focus ? focus->id : 0);
     s.copCooldown = std::max(0.55f, 1.8f - maxW * 0.2f);
   }
 
-  if (active > maxW) {
+  if (active > copCap) {
     s.copRemoveTimer -= dt;
     if (s.copRemoveTimer <= 0.0f) {
       s.copRemoveTimer = 1.2f;
