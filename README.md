@@ -30,23 +30,6 @@ Single-player works immediately. Online play needs the server (or any HTTPS host
 
 ---
 
-## Publish on GitHub Pages
-
-The game files are at the repository root, so publishing is two steps:
-
-1. In the repo: **Settings → Pages → Build and deployment**
-   - **Source:** Deploy from a branch
-   - **Branch:** `main`, folder `/ (root)` → **Save**
-2. Wait for the deployment, then open:
-
-```
-https://lucas6228.github.io/gta6ai/3d.html
-```
-
-No API keys, accounts, database, or backend are required. HTTPS matters: browsers
-only allow WebRTC / pointer lock on secure origins (GitHub Pages provides HTTPS).
-
----
 
 ## Online multiplayer
 
