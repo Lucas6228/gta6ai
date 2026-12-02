@@ -78,7 +78,9 @@ void drawStar(float cx, float cy, float r, Color c) {
     pts[i] = Vector2{cx + std::cos(a) * rr, cy + std::sin(a) * rr};
   }
   for (int i = 0; i < 10; i++) {
-    DrawTriangle(Vector2{cx, cy}, pts[i], pts[(i + 1) % 10], c);
+    // The 3D renderer leaves back-face culling enabled. Reverse the fan winding
+    // so these 2D star faces remain front-facing in screen coordinates.
+    DrawTriangle(Vector2{cx, cy}, pts[(i + 1) % 10], pts[i], c);
   }
 }
 
