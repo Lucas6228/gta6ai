@@ -17,7 +17,7 @@ namespace g6 {
 
 constexpr float FOV = 55.0f * PI / 180.0f;
 constexpr float PLAYER_R = 0.55f;
-constexpr int VEH_COUNT = 6;
+constexpr int VEH_COUNT = 10;
 
 struct VehicleDef {
   const char* id;

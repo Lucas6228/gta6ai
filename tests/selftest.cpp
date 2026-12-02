@@ -86,17 +86,17 @@ void testWorld() {
 }
 
 void testVehicles() {
-  const int expectedMph[VEH_COUNT] = {67, 89, 152, 215, 161, 300};
-  std::string ids[VEH_COUNT] = {"van", "sedan", "sport", "super", "bike", "blackbird"};
+  const int expectedMph[VEH_COUNT] = {67, 89, 152, 215, 81, 76, 94, 87, 161, 300};
+  std::string ids[VEH_COUNT] = {"van", "sedan", "sport", "super", "hatch", "pickup", "suv", "taxi", "bike", "blackbird"};
   for (int i = 0; i < VEH_COUNT; i++) {
     int mph = (int)std::lround(VEHICLES[i].max * 2.23694f);
     std::string name = std::string("vehicle top speed ") + VEHICLES[i].id;
     check(name.c_str(), mph == expectedMph[i]);
     check((std::string("vehicle index ") + ids[i]).c_str(), vehicleIndex(ids[i].c_str()) == i);
   }
-  check("blackbird is fixed black",
-        VEHICLES[5].fixed && VEHICLES[5].fixedColor.r < 0.05f && VEHICLES[5].fixedColor.g < 0.05f);
-  check("blackbird is a bike", VEHICLES[5].bike);
+  const VehicleDef& bb = VEHICLES[vehicleIndex("blackbird")];
+  check("blackbird is fixed black", bb.fixed && bb.fixedColor.r < 0.05f && bb.fixedColor.g < 0.05f);
+  check("blackbird is a bike", bb.bike);
 
   Settings kmh;
   kmh.units = "kmh";
@@ -269,7 +269,7 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.1.1", std::string(GAME_VERSION) == "1.1.1");
+  check("game version is 1.2.0", std::string(GAME_VERSION) == "1.2.0");
   check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));
