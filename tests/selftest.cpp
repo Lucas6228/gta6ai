@@ -110,8 +110,8 @@ void testProfanity() {
   check("profane name masked", sanitizeName("fuck", "PLAYER") == "****");
   check("leet profane name masked", sanitizeName("f*ck", "PLAYER").find('*') != std::string::npos);
   check("empty name falls back", sanitizeName("", "PLAYER") == "PLAYER");
-  check("clean chat passes", sanitizeChat("hello world") == "hello world");
-  check("profane chat masked", sanitizeChat("you fuck") == "you ****");
+  check("ordinary profanity allowed in chat", sanitizeChat("hello shit") == "hello shit");
+  check("slur in chat masked", sanitizeChat("you nigger") == "you ******");
   check("chat keeps control chars out", sanitizeChat(std::string("a\nb\tc")) == "a b c");
   check("profanity detector", isProfaneText("shit") && !isProfaneText("classic"));
   check("name length limit", sanitizeName("abcdefghijklmnopqrstuvwxyz", "P").size() <= 14);

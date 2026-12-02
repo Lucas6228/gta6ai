@@ -18,6 +18,14 @@ const std::vector<std::string> NAME_STRONG = {
     "cumshot", "jizz", "spastic", "tranny", "nazi", "kike", "chink", "pedo",
     "rapist", "dick", "cock", "pussy", "spic"};
 
+// Chat permits ordinary profanity but still blocks common identity-based slurs.
+// Keep this separate from the stricter player-name filter above.
+const std::vector<std::string> CHAT_BLOCKED_STRONG = {
+    "nigger", "nigga", "faggot", "fag", "dyke", "tranny", "retard",
+    "spastic", "chink", "gook", "spic", "kike", "wetback", "beaner",
+    "coon", "paki", "raghead", "towelhead", "jigaboo", "sambo", "darkie",
+    "redskin"};
+
 const std::vector<std::string> NAME_EXACT = {
     "ass", "arse", "cum", "anal", "tit", "tits", "titties", "boob", "boobs",
     "balls", "piss", "crap", "damn", "dammit", "damnit", "hell", "sex", "suck",
@@ -40,7 +48,7 @@ const std::vector<std::string> NAME_SAFE = {
     "shiitake", "shitake", "scrap", "scrape", "drape", "grape", "grapes",
     "grapefruit", "trapeze", "retardant", "retardants", "pedometer", "spicy",
     "spices", "auspicious", "conspicuous", "suspicious", "janus", "sexton",
-    "swank", "swanky", "prickle", "prickly"};
+    "swank", "swanky", "prickle", "prickly", "pakistan", "pakistani", "tycoon"};
 
 const std::vector<std::string> EXACT_SUFFIXES = {
     "s", "es", "er", "ers", "ing", "ed", "y", "ies", "z",
@@ -104,6 +112,18 @@ bool nameExactHit(const std::string& tok) {
       std::string rest = tok.substr(w.size());
       if (std::find(EXACT_SUFFIXES.begin(), EXACT_SUFFIXES.end(), rest) != EXACT_SUFFIXES.end())
         return true;
+    }
+  }
+  return false;
+}
+
+bool isBlockedChatText(const std::string& raw) {
+  const std::string src = toLowerAscii(raw);
+  for (int mode = 0; mode < 4; mode++) {
+    std::string cleaned = nameNorm(src, mode);
+    for (const auto& safe : NAME_SAFE) cleaned = replaceAll(cleaned, safe, " ");
+    for (const auto& slur : CHAT_BLOCKED_STRONG) {
+      if (cleaned.find(slur) != std::string::npos) return true;
     }
   }
   return false;
@@ -211,27 +231,9 @@ std::string sanitizeChat(const std::string& raw) {
   s = collapseSpaces(s);
   if (s.size() > 80) s = s.substr(0, 80);
   if (s.empty()) return "";
-
-  std::vector<std::string> parts;
-  size_t start = 0;
-  while (true) {
-    size_t sp = s.find(' ', start);
-    if (sp == std::string::npos) {
-      parts.push_back(s.substr(start));
-      break;
-    }
-    parts.push_back(s.substr(start, sp - start));
-    start = sp + 1;
-  }
-  for (auto& p : parts) {
-    if (!p.empty() && isProfaneText(p)) p = maskName(p);
-  }
-  std::string out;
-  for (size_t i = 0; i < parts.size(); i++) {
-    if (i) out += ' ';
-    out += parts[i];
-  }
-  return out;
+  // Check the full message so spacing or punctuation cannot split a slur apart.
+  if (isBlockedChatText(s)) return maskName(s);
+  return s;
 }
 
 }  // namespace g6
