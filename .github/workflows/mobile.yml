@@ -51,7 +51,9 @@ jobs:
 
   ios:
     name: iOS unsigned IPA
-    runs-on: macos-latest
+    # Intel runners have far less queue pressure than the arm64 macOS pool,
+    # which was cancelling queued jobs ("not acquired by Runner ... hosted").
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -89,3 +91,35 @@ jobs:
           name: gta6ai-ios-1.4.0-unsigned
           path: mobile/ios/dist/gta6ai-ios-1.4.0-unsigned.ipa
           if-no-files-found: error
+
+  release:
+    name: Publish release downloads
+    needs: [android, ios]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gta6ai-*
+          merge-multiple: true
+          path: dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/gta6ai-android-1.4.0.apk
+            dist/gta6ai-ios-1.4.0-unsigned.ipa
+          body: |
+            ## v1.4.0 mobile sideload builds
+
+            - **Android:** `gta6ai-android-1.4.0.apk` (arm64-v8a + armeabi-v7a, Android 7.0+)
+              - Install with `adb install gta6ai-android-1.4.0.apk` or by opening the file on the device.
+              - Debug-signed, so enable "install unknown apps" for your file manager/browser.
+            - **iOS (sideload only, unsigned):** `gta6ai-ios-1.4.0-unsigned.ipa`
+              - Sideload with AltStore, Sideloadly, or TrollStore (iOS 14+).
+              - The game itself is unchanged `gta6/3d.html`, bundled in a WKWebView.
+
+            Desktop builds for Windows, Linux, and macOS are attached to the `Build native game` workflow run for this tag.
+          generate_release_notes: true
