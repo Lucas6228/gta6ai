@@ -269,7 +269,7 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.3.5", std::string(GAME_VERSION) == "1.3.5");
+  check("game version is 1.3.5.1", std::string(GAME_VERSION) == "1.3.5.1");
   check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));
@@ -333,7 +333,7 @@ void testRotationAndHops() {
 void testBeachAndSuspension() {
   check("inland ground is flat", World::groundHeight(0.0f, 0.0f) == 0.0f);
   check("sea level at the map edge", std::abs(World::groundHeight(MAP_HALF_SIZE - 0.01f, 0.0f) - SEA_Y) < 0.05f);
-  check("beach halfway down is about 5.4 m", std::abs(World::groundHeight(MAP_HALF_SIZE - 20.0f, 0.0f) + 5.36f) < 0.05f);
+  check("beach 20 m in is on the slope", std::abs(World::groundHeight(MAP_HALF_SIZE - 20.0f, 0.0f) + (BEACH_W - 20.0f) * BEACH_SLOPE) < 0.05f);
   check("beach slope is 15 degrees", std::abs(std::atan(BEACH_SLOPE) * 57.2958f - 15.0f) < 0.1f);
   World w;
   w.setSeed(5);

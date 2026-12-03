@@ -44,9 +44,17 @@ inline void pushBeachTile(std::vector<VisBox>& out, float x, float z) {
   b.dims = {BEACH_TILE, 0.5f, BEACH_TILE};
   b.color = COL_SAND;
   const float ang = std::atan(BEACH_SLOPE);
+  // A tilted tile covers less ground across the slope than its length, so it is
+  // stretched along the slope. Neighbours then overlap and leave no seams.
+  const float slopeLen = BEACH_TILE / std::cos(ang) + 0.2f;
   float ex = MAP_HALF_SIZE - std::abs(x), ez = MAP_HALF_SIZE - std::abs(z);
-  if (ex < ez) b.roll = x > 0.0f ? -ang : ang;
-  else b.pitch = z > 0.0f ? -ang : ang;
+  if (ex < ez) {
+    b.roll = x > 0.0f ? -ang : ang;
+    b.dims.x = slopeLen;
+  } else {
+    b.pitch = z > 0.0f ? -ang : ang;
+    b.dims.z = slopeLen;
+  }
   out.push_back(b);
 }
 

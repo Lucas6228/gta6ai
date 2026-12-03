@@ -23,7 +23,7 @@ constexpr float MAP_HALF_SIZE = MAP_HALF_CHUNKS * CHUNK;
 
 // The beach is a 15 degree slope along the whole map edge. Land is flat at 0 until
 // BEACH_W metres from the edge, then falls to the sea at SEA_Y.
-constexpr float BEACH_W = 40.0f;
+constexpr float BEACH_W = CELL;                  // exactly one city cell, so roads start where the sand ends
 constexpr float BEACH_SLOPE = 0.2679f;           // tan(15 degrees)
 constexpr float BEACH_TILE = 4.0f;               // size of one sand tile
 constexpr float SEA_Y = -BEACH_W * BEACH_SLOPE;  // about -10.7 m
