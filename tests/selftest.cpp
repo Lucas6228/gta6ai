@@ -269,7 +269,7 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.2.5", std::string(GAME_VERSION) == "1.2.5");
+  check("game version is 1.3.0", std::string(GAME_VERSION) == "1.3.0");
   check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));
@@ -289,6 +289,45 @@ void testMoneyCarriesOver() {
   saveStats(cleanup, 0.0);
 }
 
+void testMap() {
+  World a;
+  a.setSeed(77);
+  World b;
+  b.setSeed(77);
+  const Chunk* ca = a.ensureChunk(1, 2);
+  const Chunk* cb = b.ensureChunk(1, 2);
+  check("same seed builds the same chunk", ca && cb && ca->visuals.size() == cb->visuals.size());
+  check("origin is inside the map", World::inMap(0.0f, 0.0f));
+  check("past the edge is outside the map", !World::inMap(MAP_HALF_SIZE + 1.0f, 0.0f));
+  const Chunk* sea = a.ensureChunk(MAP_HALF_CHUNKS, 0);
+  check("chunk past the edge is open water", sea && sea->visuals.size() == 1 && sea->boxes.empty());
+}
+
+void testRotationAndHops() {
+  float ox, oy, oz;
+  rotateBoxVector(1.0f, 0.5f, -0.3f, 0.7f, 0.0f, 0.0f, ox, oy, oz);
+  float ex = 1.0f * std::cos(0.7f) + (-0.3f) * std::sin(0.7f);
+  float ez = -1.0f * std::sin(0.7f) + (-0.3f) * std::cos(0.7f);
+  check("zero pitch and roll matches yaw", std::abs(ox - ex) < 1e-5f && std::abs(oz - ez) < 1e-5f && std::abs(oy - 0.5f) < 1e-5f);
+  rotateBoxVector(0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.5707963f, ox, oy, oz);
+  check("roll turns the top of a box sideways", std::abs(ox + 1.0f) < 1e-4f && std::abs(oy) < 1e-4f);
+
+  float h = 0.0f, v = 0.0f, peak = 0.0f;
+  stepHop(h, v, true, 1.0f / 60.0f);
+  check("a hop starts when requested", v > 0.0f);
+  for (int i = 0; i < 240; i++) {
+    stepHop(h, v, false, 1.0f / 60.0f);
+    peak = std::max(peak, h);
+  }
+  check("a hop peaks between 1 and 1.4 m", peak > 1.0f && peak < 1.4f);
+  check("a hop lands back on the ground", h == 0.0f && v == 0.0f);
+
+  check("bike at 60 mph in a hard turn wipes out", bikeWipeout(true, 30.0f, 1.0f));
+  check("bike at 40 mph does not wipe out", !bikeWipeout(true, 18.0f, 1.0f));
+  check("bike in a gentle turn does not wipe out", !bikeWipeout(true, 30.0f, 0.2f));
+  check("car never wipes out", !bikeWipeout(false, 30.0f, 1.0f));
+}
+
 }  // namespace
 
 int main() {
@@ -304,6 +343,8 @@ int main() {
   testGame();
   testVersion();
   testMoneyCarriesOver();
+  testMap();
+  testRotationAndHops();
 
   std::printf("-------------\n%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

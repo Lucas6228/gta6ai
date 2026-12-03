@@ -6,6 +6,7 @@
 namespace g6 {
 
 constexpr int STATS_VERSION = 2;
+constexpr int MAP_VERSION = 1;
 constexpr uint32_t ANTI_BLOCK_MS = 5u * 60u * 1000u;
 
 struct Stats {
@@ -23,6 +24,8 @@ struct Settings {
 };
 
 Stats loadStats();
+// The map seed, created once on first run and kept in map.cfg.
+uint32_t loadMapSeed();
 void saveStats(Stats& stats, double score);
 void statsTick(Stats& stats, float dt);
 

@@ -56,6 +56,7 @@ struct Player {
   float hp = 100.0f;
   float walk = 0.0f;
   float r = PLAYER_R;
+  float jumpY = 0.0f, jumpVel = 0.0f;  // height above the ground during a hop
 };
 
 struct PlayerCar {
@@ -274,6 +275,7 @@ class Game {
   bool closeLobbyRequested = false;
   bool antiJustBanned = false;
   bool connecting = false;
+  uint32_t localMapSeed = 0;  // our own map seed, restored when we leave a room
   bool netAccepted = false;   // guest: the host has accepted our game version
   bool netHelloSent = false;  // guest: our version message is waiting for an answer
   float netHelloAge = 0.0f;
@@ -284,6 +286,8 @@ class Game {
   // input state
   float moveX = 0.0f, moveZ = 0.0f;
   bool sprintHeld = false, shootHeld = false, handbrakeHeld = false;
+  bool jumpRequested = false;
+  void requestJump() { jumpRequested = true; }
 
   struct NetSend {
     float sendAccum = 0.0f;

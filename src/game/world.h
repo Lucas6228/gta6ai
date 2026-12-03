@@ -16,6 +16,11 @@ constexpr float CHUNK = CELL * CHUNK_CELLS;
 constexpr int LOAD_R = 2;
 constexpr float LANE = 4.4f;
 
+// The map is a square of MAP_HALF_CHUNKS chunks in each direction from the
+// origin: 20 x 256 m, about 5.1 km across. Outside it is open ocean.
+constexpr int MAP_HALF_CHUNKS = 10;
+constexpr float MAP_HALF_SIZE = MAP_HALF_CHUNKS * CHUNK;
+
 struct RectXZ {
   float x0 = 0, z0 = 0, x1 = 0, z1 = 0;
 };
@@ -26,6 +31,8 @@ struct VisBox {
   Vec3 center;
   Vec3 dims;
   float yaw = 0.0f;
+  float pitch = 0.0f;  // tilt forward and back, around the box X axis
+  float roll = 0.0f;   // tilt side to side, around the box Z axis
   Col color;
   int style = 0;
 };
@@ -42,6 +49,10 @@ class World {
 
   void updateChunks(float px, float pz);
   void forceChunksNow(float px, float pz);
+  // The seed decides every street, building, and park. Changing it rebuilds the city.
+  void setSeed(uint32_t seed);
+  uint32_t seed() const { return seed_; }
+  static bool inMap(float x, float z);
   bool hitsBuilding(float x, float z, float r) const;
   Chunk* getChunk(int cx, int cz);
   const Chunk* getChunk(int cx, int cz) const;
@@ -58,6 +69,7 @@ class World {
   std::unique_ptr<Chunk> generateChunk(int cx, int cz) const;
   std::unordered_map<int64_t, std::unique_ptr<Chunk>> chunks_;
   int64_t lastChunkKey_ = INT64_MIN;
+  uint32_t seed_ = 0x6A7A0001u;
 };
 
 }  // namespace g6

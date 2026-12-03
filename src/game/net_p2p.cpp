@@ -20,7 +20,7 @@ namespace g6 {
 namespace {
 
 constexpr char ROOM_ALPHABET[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-constexpr const char* PEER_PREFIX = "gto6cpp-";
+constexpr const char* PEER_PREFIX = "gta6-fanmade-";
 constexpr const char* PEER_HOST = "0.peerjs.com";
 constexpr const char* PEER_VERSION = "1.5.4";
 
@@ -382,7 +382,7 @@ struct Net::Impl : std::enable_shared_from_this<Net::Impl> {
       role = requestedRole;
       code = room;
       selfId = requestedRole == NetRole::Host ? std::string(PEER_PREFIX) + room
-                                               : "gto6p-" + randomText(18);
+                                               : "gta6-fanmade-p-" + randomText(18);
       registered = false;
       nextId = 1;
       events.clear();

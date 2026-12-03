@@ -333,6 +333,10 @@ void UI::drawNameTags(Game& game) {
   for (const RemotePlayer& r : game.remotes) {
     if (r.busted) continue;
     Vector3 wp{r.x, 2.7f, r.z};
+    // GetWorldToScreen also maps points behind the camera, and they land on the
+    // far side of the screen. That is the second copy of the name. Skip them.
+    float dwx = wp.x - game.cam.eye.x, dwy = wp.y - game.cam.eye.y, dwz = wp.z - game.cam.eye.z;
+    if (dwx * game.cam.fwd.x + dwy * game.cam.fwd.y + dwz * game.cam.fwd.z <= 0.0f) continue;
     Vector2 sp = GetWorldToScreen(wp, camera);
     if (sp.x < -60.0f || sp.x > (float)W + 60.0f || sp.y < -40.0f || sp.y > (float)H + 40.0f) continue;
 

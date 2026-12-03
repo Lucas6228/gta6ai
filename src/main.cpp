@@ -339,6 +339,7 @@ int runGame(int argc, char** argv) {
     bool handbrake = focusGame && (IsKeyDown(KEY_SPACE) || padB);
     game.setSprint(sprint);
     game.setHandbrake(handbrake);
+    if (focusGame && IsKeyPressed(KEY_SPACE)) game.requestJump();
 
     bool fire = false;
     if (focusGame) {

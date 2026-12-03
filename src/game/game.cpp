@@ -112,6 +112,8 @@ int Game::randi(int a, int b) {
 
 Game::Game() : rng_(std::random_device{}()) {
   stats = loadStats();
+  localMapSeed = loadMapSeed();
+  world.setSeed(localMapSeed);
   settings = loadSettings();
   std::string loaded = loadPlayerName();
   if (loaded.empty()) {
@@ -265,6 +267,12 @@ void Game::update(float dt) {
   float px = s.inCar ? s.car.x : s.player.x;
   float pz = s.inCar ? s.car.z : s.player.z;
   world.updateChunks(px, pz);
+
+  // Walking or driving off the map edge drowns you.
+  if (!World::inMap(px, pz) && s.busted <= 0.0f) {
+    wasted();
+    if (s.busted > 0.0f) s.bustedText = "DROWNED";
+  }
 }
 
 void Game::saveNow() {
@@ -564,7 +572,14 @@ bool Game::collideFootWithObstacle(float ox, float oz, float orad, float carVx, 
 
 void Game::updatePlayer(float dt) {
   Player& P = s.player;
-  if (s.busted > 0.0f) return;
+  if (s.busted > 0.0f) {
+    jumpRequested = false;
+    return;
+  }
+
+  // Jump is on foot only. In a car, Space is the handbrake.
+  stepHop(P.jumpY, P.jumpVel, jumpRequested && !s.inCar, dt);
+  jumpRequested = false;
 
   P.hp = std::min(100.0f, P.hp + 0.55f * dt);
   s.moving = false;
@@ -603,6 +618,10 @@ void Game::updatePlayer(float dt) {
       float grip = clampf(std::abs(C.speed) / 6.0f, 0.0f, 1.0f);
       float rate = vSteer * grip * (1.0f - clampf(std::abs(C.speed) / vSteerFall, 0.0f, 0.42f));
       if (handbrake) rate *= 1.5f;
+      if (bikeWipeout(def.bike, C.speed, steer * rate) && s.busted <= 0.0f) {
+        wasted();
+        if (s.busted > 0.0f) s.bustedText = "WIPED OUT";
+      }
       C.angle -= steer * rate * dt * sgn;
     }
     C.steer = lerpf(C.steer, steer, std::min(1.0f, dt * 9.0f));
@@ -1859,6 +1878,7 @@ void Game::guestCops(float dt) {
 }
 
 void Game::netExitWorld() {
+  world.setSeed(localMapSeed);
   netWorldReady = false;
   netSend.worldAccum = 0.0f;
   netSend.sendAccum = 0.0f;
@@ -1877,6 +1897,7 @@ void Game::admitPeer(uint32_t peer) {
   ByteWriter welcome;
   welcome.u8('i');
   welcome.u32(peer);
+  welcome.u32(world.seed());
   net.sendTo(peer, welcome.data().data(), welcome.size());
   sendState();
   sendWorld(peer);
@@ -2225,6 +2246,8 @@ void Game::handleNetMessage(uint32_t peer, const std::vector<uint8_t>& packet) {
     if (net.guest()) {
       uint32_t id = r.u32();
       if (r.ok()) selfId = id;
+      uint32_t mapSeed = r.u32();
+      if (r.ok()) world.setSeed(mapSeed);
     }
     return;
   }
@@ -2693,6 +2716,35 @@ void Game::buildBoxes(std::vector<VisBox>& out) const {
     out.push_back(hd);
   };
 
+  // A stick figure: thin limbs that swing with the walk, lifted by any hop.
+  auto stickBoxes = [&](float x, float z, float yaw, Col shirt, Col skin, float walk, float lift) {
+    float fx = std::sin(yaw), fz = std::cos(yaw);
+    float rx = std::cos(yaw), rz = -std::sin(yaw);
+    float swing = std::sin(walk) * 0.18f;
+    Col trousers{0.14f, 0.14f, 0.20f};
+    // ox = sideways from the body, oz = forward, oy = height of the bottom face.
+    auto piece = [&](float ox, float oy, float oz, float w, float h, float d, Col c) {
+      VisBox b;
+      b.center = {x + rx * ox + fx * oz, lift + oy + h * 0.5f, z + rz * ox + fz * oz};
+      b.dims = {w, h, d};
+      b.yaw = yaw;
+      b.color = c;
+      out.push_back(b);
+    };
+    VisBox sh;
+    sh.center = {x, shadowCenterY(x, z), z};
+    sh.dims = {0.8f, SHADOW_HALF * 2.0f, 0.8f};
+    sh.yaw = yaw;
+    sh.color = {0.05f, 0.05f, 0.06f};
+    out.push_back(sh);
+    piece(-0.12f, 0.10f, swing, 0.10f, 0.80f, 0.10f, trousers);
+    piece(0.12f, 0.10f, -swing, 0.10f, 0.80f, 0.10f, trousers);
+    piece(0.0f, 0.90f, 0.0f, 0.12f, 0.60f, 0.12f, shirt);
+    piece(-0.22f, 1.00f, -swing * 0.6f, 0.09f, 0.55f, 0.09f, shirt);
+    piece(0.22f, 1.00f, swing * 0.6f, 0.09f, 0.55f, 0.09f, shirt);
+    piece(0.0f, 1.52f, 0.0f, 0.32f, 0.32f, 0.32f, skin);
+  };
+
   for (const Parked& p : s.parked) buildCarBoxes(out, p.x, p.z, p.yaw, p.color, false, 0.0f, 0.0f, 0.0f, p.veh);
   for (const Traffic& c : s.cars) {
     float x, z, yaw;
@@ -2719,15 +2771,15 @@ void Game::buildBoxes(std::vector<VisBox>& out) const {
     if (rc.busted) continue;
     if (rc.inCar) buildCarBoxes(out, rc.x, rc.z, rc.carAngle, rc.hasCarColor ? rc.carColor : rc.color,
                                 false, 0.0f, 0.0f, 0.0f, rc.carType);
-    else pedBoxes(rc.x, rc.z, rc.angle, rc.color, {0.85f, 0.66f, 0.5f}, 0.0f);
+    else stickBoxes(rc.x, rc.z, rc.angle, rc.color, {0.85f, 0.66f, 0.5f}, 0.0f, 0.0f);
   }
 
   if (s.inCar) {
     buildCarBoxes(out, s.car.x, s.car.z, s.car.angle, s.car.color, false, 0.0f, s.car.hp,
                   s.car.steer, s.car.veh);
   } else {
-    pedBoxes(s.player.x, s.player.z, s.player.angle, {0.96f, 0.96f, 0.96f},
-             {0.85f, 0.66f, 0.5f}, s.player.walk);
+    stickBoxes(s.player.x, s.player.z, s.player.angle, {0.96f, 0.96f, 0.96f},
+               {0.85f, 0.66f, 0.5f}, s.player.walk, s.player.jumpY);
   }
 
   for (const Bullet& b : s.bullets) {

@@ -5,6 +5,48 @@
 #include <cstdint>
 #include <string>
 
+// Turns a box-local direction into world space: roll (around Z), then pitch
+// (around X), then yaw (around Y). With pitch and roll at zero this is the same
+// as the plain yaw rotation the renderer always used.
+inline void rotateBoxVector(float x, float y, float z, float yaw, float pitch, float roll,
+                            float& ox, float& oy, float& oz) {
+  float cr = std::cos(roll), sr = std::sin(roll);
+  float x1 = x * cr - y * sr;
+  float y1 = x * sr + y * cr;
+  float z1 = z;
+  float cp = std::cos(pitch), sp = std::sin(pitch);
+  float y2 = y1 * cp - z1 * sp;
+  float z2 = y1 * sp + z1 * cp;
+  float x2 = x1;
+  float cy = std::cos(yaw), sy = std::sin(yaw);
+  ox = x2 * cy + z2 * sy;
+  oy = y2;
+  oz = -x2 * sy + z2 * cy;
+}
+
+// On-foot hop. Gravity brings the figure back to the ground.
+constexpr float HOP_SPEED = 6.5f;      // m/s at take-off, about 1.2 m high
+constexpr float HOP_GRAVITY = 18.0f;   // m/s^2
+inline void stepHop(float& height, float& vel, bool jumpRequested, float dt) {
+  if (jumpRequested && height <= 0.0f) vel = HOP_SPEED;
+  if (height > 0.0f || vel > 0.0f) {
+    vel -= HOP_GRAVITY * dt;
+    height += vel * dt;
+    if (height <= 0.0f) {
+      height = 0.0f;
+      vel = 0.0f;
+    }
+  }
+}
+
+// A bike at 60 mph or more that turns hard enough to exceed about 1.2 g wipes out.
+constexpr float BIKE_WIPEOUT_SPEED = 26.8f;      // 60 mph in m/s
+constexpr float BIKE_WIPEOUT_LATERAL = 12.0f;    // m/s^2
+inline bool bikeWipeout(bool bike, float speed, float yawRate) {
+  return bike && std::abs(speed) >= BIKE_WIPEOUT_SPEED &&
+         std::abs(speed) * std::abs(yawRate) >= BIKE_WIPEOUT_LATERAL;
+}
+
 // raylib defines PI as a macro; the simulation uses a typed constant instead.
 #ifdef PI
 #undef PI

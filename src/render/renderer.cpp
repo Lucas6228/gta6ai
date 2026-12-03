@@ -157,20 +157,20 @@ Mesh Renderer::buildMesh(const std::vector<VisBox>& boxes) const {
     if (b.dims.x <= 0.0f || b.dims.y <= 0.0f || b.dims.z <= 0.0f) continue;
 
     float hw = b.dims.x * 0.5f, hh = b.dims.y * 0.5f, hd = b.dims.z * 0.5f;
-    float cy = std::cos(b.yaw), sy = std::sin(b.yaw);
     auto world = [&](const float p[3], float& ox, float& oy, float& oz) {
       float x = p[0] * hw, y = p[1] * hh, z = p[2] * hd;
-      ox = b.center.x + x * cy + z * sy;
-      oy = b.center.y + y;
-      oz = b.center.z - x * sy + z * cy;
+      float rx, ry, rz;
+      rotateBoxVector(x, y, z, b.yaw, b.pitch, b.roll, rx, ry, rz);
+      ox = b.center.x + rx;
+      oy = b.center.y + ry;
+      oz = b.center.z + rz;
     };
 
     for (const VtxFace& f : FACES) {
       // Only mark vertical building faces for the procedural window facade.
       float facadeStyle = (b.style > 0 && f.n[1] == 0.0f) ? 1.0f : 0.0f;
-      float nx = f.n[0] * cy + f.n[2] * sy;
-      float ny = f.n[1];
-      float nz = -f.n[0] * sy + f.n[2] * cy;
+      float nx, ny, nz;
+      rotateBoxVector(f.n[0], f.n[1], f.n[2], b.yaw, b.pitch, b.roll, nx, ny, nz);
       float ndl = std::max(0.0f, nx * lx + ny * ly + nz * lz);
       float shade = 0.60f + 0.40f * ndl;
       Color c;

@@ -1,3 +1,4 @@
+#include <random>
 #include "game/stats.h"
 
 #include <cstdio>
@@ -179,6 +180,23 @@ uint64_t blockedRemainingMs() {
   uint64_t until = loadBlockedUntil();
   uint64_t now = unixMillis();
   return until > now ? until - now : 0;
+}
+
+uint32_t loadMapSeed() {
+  const std::string path = filePath("map.cfg");
+  std::string raw;
+  if (readTextFile(path, raw)) {
+    auto kv = parseKeyValues(raw);
+    double v = kvNum(kv, "v", 0);
+    double seed = kvNum(kv, "seed", -1);
+    if ((int)v == MAP_VERSION && seed >= 0.0 && seed <= 4294967295.0) return (uint32_t)seed;
+  }
+  // First run, or a damaged file: choose a seed once and keep it, so every launch
+  // builds the same city.
+  std::random_device rd;
+  uint32_t seed = rd();
+  writeTextFile(path, "v=" + std::to_string(MAP_VERSION) + "\nseed=" + std::to_string(seed) + "\n");
+  return seed;
 }
 
 std::string formatPlaytime(double sec) {

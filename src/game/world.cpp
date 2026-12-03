@@ -7,6 +7,7 @@ namespace g6 {
 namespace {
 
 const Col COL_ROAD{0.185f, 0.195f, 0.215f};
+const Col COL_WATER{0.10f, 0.32f, 0.48f};
 const Col COL_WALK{0.56f, 0.555f, 0.52f};
 const Col COL_GRASS{0.20f, 0.36f, 0.18f};
 const Col COL_LINE{0.80f, 0.70f, 0.28f};
@@ -37,8 +38,19 @@ inline void pushBox(std::vector<VisBox>& out, float x, float y, float z, float w
 
 World::World() = default;
 
+void World::setSeed(uint32_t seed) {
+  if (seed == seed_) return;
+  seed_ = seed;
+  chunks_.clear();
+  lastChunkKey_ = INT64_MIN;
+}
+
+bool World::inMap(float x, float z) {
+  return x >= -MAP_HALF_SIZE && x < MAP_HALF_SIZE && z >= -MAP_HALF_SIZE && z < MAP_HALF_SIZE;
+}
+
 std::unique_ptr<Chunk> World::generateChunk(int cx, int cz) const {
-  Rng rng(hashSeed(cx, cz));
+  Rng rng(hashSeed(cx, cz) ^ (seed_ * 0x85EBCA6Bu));
   auto ch = std::make_unique<Chunk>();
   ch->cx = cx;
   ch->cz = cz;
@@ -48,6 +60,12 @@ std::unique_ptr<Chunk> World::generateChunk(int cx, int cz) const {
 
   float baseX = cx * CHUNK;
   float baseZ = cz * CHUNK;
+
+  if (cx < -MAP_HALF_CHUNKS || cx >= MAP_HALF_CHUNKS || cz < -MAP_HALF_CHUNKS || cz >= MAP_HALF_CHUNKS) {
+    // Outside the map is open water: one box per chunk.
+    pushBox(arr, baseX + CHUNK / 2, -0.6f, baseZ + CHUNK / 2, CHUNK, 0.5f, CHUNK, COL_WATER);
+    return ch;
+  }
 
   pushBox(arr, baseX + CHUNK / 2, -1.0f, baseZ + CHUNK / 2, CHUNK, 1.0f, CHUNK, COL_ROAD);
 
