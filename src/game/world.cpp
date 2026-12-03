@@ -58,9 +58,11 @@ std::unique_ptr<Chunk> World::generateChunk(int cx, int cz) const {
       float cellX = gx * CELL;
       float cellZ = gz * CELL;
 
-      // centre lines on the two grid lines this cell owns
-      pushBox(arr, cellX, 0.02f, cellZ + CELL / 2, 0.28f, 0.03f, CELL, COL_LINE);
-      pushBox(arr, cellX + CELL / 2, 0.02f, cellZ, CELL, 0.03f, 0.28f, COL_LINE);
+      // Centre lines on the two grid lines this cell owns. Each line stops short
+      // of the crossing, so two line tops never sit at the same height (that
+      // overlap was the flicker on the road).
+      pushBox(arr, cellX, 0.02f, cellZ + CELL / 2, 0.28f, 0.03f, CELL - 0.56f, COL_LINE);
+      pushBox(arr, cellX + CELL / 2, 0.02f, cellZ, CELL - 0.56f, 0.03f, 0.28f, COL_LINE);
 
       float bx = cellX + ROAD / 2;
       float bz = cellZ + ROAD / 2;

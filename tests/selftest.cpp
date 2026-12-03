@@ -269,10 +269,24 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.2.0", std::string(GAME_VERSION) == "1.2.0");
+  check("game version is 1.2.5", std::string(GAME_VERSION) == "1.2.5");
   check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));
+}
+
+void testMoneyCarriesOver() {
+  Stats st = loadStats();
+  st.playtime = 60.0;
+  saveStats(st, 1234.0);
+  {
+    Game g;
+    check("saved money loads into score", std::llround(g.s.score) == 1234);
+    check("anti-cheat baseline matches saved money", g.anti.lastScore == 1234);
+  }
+  Stats cleanup = loadStats();
+  cleanup.playtime = 60.0;
+  saveStats(cleanup, 0.0);
 }
 
 }  // namespace
@@ -289,6 +303,7 @@ int main() {
   testStats();
   testGame();
   testVersion();
+  testMoneyCarriesOver();
 
   std::printf("-------------\n%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

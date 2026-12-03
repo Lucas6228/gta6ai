@@ -13,6 +13,8 @@ namespace g6 {
 
 namespace {
 
+constexpr float SHADOW_HALF = 0.004f;
+
 const Col CAR_COLORS[] = {
     {0.82f, 0.82f, 0.84f}, {0.72f, 0.18f, 0.16f}, {0.16f, 0.40f, 0.72f},
     {0.88f, 0.66f, 0.20f}, {0.20f, 0.23f, 0.27f}, {0.45f, 0.28f, 0.66f},
@@ -42,6 +44,19 @@ const Col NET_COLORS[] = {
 constexpr int NET_COLOR_COUNT = (int)(sizeof(NET_COLORS) / sizeof(NET_COLORS[0]));
 
 const char* RADIO_NAMES[] = {"OFF", "SYNTH", "ROCK", "CHILL"};
+
+// Ground shadows are thin boxes. Shadows used to share one height, so any two
+// that overlapped had the same top face and flickered. Each shadow now sits at
+// one of 12 small heights chosen from its position, so neighbours nearly always
+// differ. Every shadow stays above the road markings (top at 0.05).
+float shadowCenterY(float x, float z) {
+  uint32_t a = (uint32_t)(int)std::floor(x * 4.0f);
+  uint32_t b = (uint32_t)(int)std::floor(z * 4.0f);
+  uint32_t h = a * 73856093u ^ b * 19349663u;
+  h ^= h >> 13;
+  int layer = (int)(h % 12u);
+  return 0.06f + layer * 0.009f + SHADOW_HALF;
+}
 
 float dist2f(float ax, float az, float bx, float bz) {
   float dx = ax - bx, dz = az - bz;
@@ -106,6 +121,10 @@ Game::Game() : rng_(std::random_device{}()) {
   playerName = sanitizeName(loaded, "PLAYER");
   playerColor = NET_COLORS[randi(0, NET_COLOR_COUNT - 1)];
   resetWorld();
+  // Carry saved money into this session. Without this, the first save writes
+  // this session's score (starting at 0) over the saved money.
+  s.score = clampd(stats.money, 0.0, 1e9);
+  anti.lastScore = (long long)std::llround(s.score);
 }
 
 void Game::resetWorld() {
@@ -2538,8 +2557,8 @@ void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, 
   };
   auto shadow = [&](float w, float d) {
     VisBox b;
-    b.center = {x, 0.03f, z};
-    b.dims = {w, 0.012f, d};
+    b.center = {x, shadowCenterY(x, z), z};
+    b.dims = {w, SHADOW_HALF * 2.0f, d};
     b.yaw = yaw;
     b.color = {0.05f, 0.05f, 0.06f};
     out.push_back(b);
@@ -2600,6 +2619,8 @@ void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, 
 
   add(x, bodyB, z, w, h, len, col, yaw);
   add(x, bodyTop, z, cw, ch, cl, {0.09f, 0.11f, 0.14f}, yaw);
+  // Painted roof panel over the glass cabin. It sits 3 cm above the cabin top.
+  add(x, bodyTop + ch, z, cw * 0.90f, 0.03f, cl * 0.92f, col, yaw);
 
   float hx = x + fx * (len * 0.5f + 0.03f), hz = z + fz * (len * 0.5f + 0.03f);
   add(hx + rx * 0.62f, 0.78f, hz + rz * 0.62f, 0.4f, 0.24f, 0.12f, {1.0f, 0.95f, 0.68f}, yaw);
@@ -2608,6 +2629,25 @@ void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, 
   float tx = x - fx * (len * 0.5f + 0.03f), tz = z - fz * (len * 0.5f + 0.03f);
   add(tx + rx * 0.66f, 0.78f, tz + rz * 0.66f, 0.34f, 0.22f, 0.1f, {0.85f, 0.08f, 0.08f}, yaw);
   add(tx - rx * 0.66f, 0.78f, tz - rz * 0.66f, 0.34f, 0.22f, 0.1f, {0.85f, 0.08f, 0.08f}, yaw);
+
+  const Col trim{0.06f, 0.06f, 0.07f};
+  // Dark lower bumper across the front.
+  add(hx, bodyB - 0.02f, hz, w * 0.94f, 0.22f, 0.08f, trim, yaw);
+  // Side mirrors on the front of the cabin, held 1 cm off the cabin side.
+  for (int side = -1; side <= 1; side += 2) {
+    float mx = cw * 0.5f + 0.09f;
+    float mf = cl * 0.30f;
+    add(x + fx * mf + rx * mx * side, bodyTop + ch * 0.55f, z + fz * mf + rz * mx * side,
+        0.14f, 0.10f, 0.12f, trim, yaw);
+  }
+  // Hubcaps on the outer face of each wheel, 2 cm out from the tyre.
+  const Col hub{0.78f, 0.78f, 0.82f};
+  float wheelY = 0.02f + 0.28f - 0.15f;
+  for (int side = -1; side <= 1; side += 2) {
+    float hxo = (ws + 0.19f) * side;
+    add(x + fx * wf + rx * hxo, wheelY, z + fz * wf + rz * hxo, 0.02f, 0.30f, 0.30f, hub, yaw);
+    add(x + fx * wr + rx * hxo, wheelY, z + fz * wr + rz * hxo, 0.02f, 0.30f, 0.30f, hub, yaw);
+  }
 
   if (hp < 40.0f) {
     float flick = 0.18f + (hp < 15.0f ? 0.22f : 0.08f);
@@ -2634,8 +2674,8 @@ void Game::buildBoxes(std::vector<VisBox>& out) const {
   auto pedBoxes = [&](float x, float z, float yaw, Col shirt, Col skin, float walk) {
     float bob = std::sin(walk) * 0.07f;
     VisBox sh;
-    sh.center = {x, 0.03f, z};
-    sh.dims = {1.0f, 0.012f, 1.0f};
+    sh.center = {x, shadowCenterY(x, z), z};
+    sh.dims = {1.0f, SHADOW_HALF * 2.0f, 1.0f};
     sh.yaw = yaw;
     sh.color = {0.05f, 0.05f, 0.06f};
     out.push_back(sh);
