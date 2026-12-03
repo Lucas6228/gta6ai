@@ -86,8 +86,8 @@ void testWorld() {
 }
 
 void testVehicles() {
-  const int expectedMph[VEH_COUNT] = {67, 89, 152, 215, 81, 76, 94, 87, 161, 300};
-  std::string ids[VEH_COUNT] = {"van", "sedan", "sport", "super", "hatch", "pickup", "suv", "taxi", "bike", "blackbird"};
+  const int expectedMph[VEH_COUNT] = {67, 89, 152, 215, 81, 76, 94, 87, 161, 300, 89, 152, 161, 89, 94, 161};
+  std::string ids[VEH_COUNT] = {"van", "sedan", "sport", "super", "hatch", "pickup", "suv", "taxi", "bike", "blackbird", "coupe", "muscle", "dirtbike", "police", "police_suv", "police_bike"};
   for (int i = 0; i < VEH_COUNT; i++) {
     int mph = (int)std::lround(VEHICLES[i].max * 2.23694f);
     std::string name = std::string("vehicle top speed ") + VEHICLES[i].id;
@@ -269,7 +269,7 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.3.5.3", std::string(GAME_VERSION) == "1.3.5.3");
+  check("game version is 1.3.5.4", std::string(GAME_VERSION) == "1.3.5.4");
   check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));

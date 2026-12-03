@@ -96,6 +96,18 @@ const VehicleDef VEHICLES[VEH_COUNT] = {
      0.0f, 0.0f, 0.0f, 16.0f, 26.0f, 6, true, {}, false, {0.80f, 0.20f, 0.16f}},
     {"blackbird", "BLACKBIRD", 134.1f, 8.0f, 64.0f, 150.0f, 3.6f, 92.0f, 0.75f, 0.50f, 0.68f, 2.7f,
      0.0f, 0.0f, 0.0f, 26.0f, 36.0f, 2, true, {0.015f, 0.015f, 0.02f}, true, {0.03f, 0.03f, 0.04f}},
+    {"coupe", "COUPE", 40.0f, 14.0f, 22.0f, 50.0f, 2.4f, 64.0f, 1.85f, 2.00f, 0.78f, 4.2f,
+     1.72f, 0.66f, 2.10f, 9.0f, 15.0f, 14, false, {}, false, {0.75f, 0.10f, 0.12f}},
+    {"muscle", "MUSCLE", 68.0f, 14.0f, 34.0f, 80.0f, 2.9f, 84.0f, 1.80f, 2.02f, 0.62f, 4.3f,
+     1.60f, 0.50f, 1.90f, 14.0f, 22.0f, 10, false, {}, false, {0.12f, 0.14f, 0.18f}},
+    {"dirtbike", "DIRT BIKE", 72.0f, 8.0f, 42.0f, 86.0f, 3.3f, 74.0f, 0.80f, 0.50f, 0.70f, 2.6f,
+     0.0f, 0.0f, 0.0f, 16.0f, 26.0f, 9, true, {}, false, {0.45f, 0.36f, 0.25f}},
+    {"police", "POLICE CRUISER", 40.0f, 14.0f, 22.0f, 50.0f, 2.4f, 64.0f, 1.85f, 2.00f, 0.78f, 4.2f,
+     1.72f, 0.66f, 2.10f, 9.0f, 15.0f, 0, false, {0.92f, 0.93f, 0.95f}, true, {0.20f, 0.30f, 0.60f}},
+    {"police_suv", "POLICE SUV", 42.0f, 12.0f, 18.0f, 44.0f, 2.2f, 58.0f, 2.10f, 1.95f, 0.95f, 4.9f,
+     1.75f, 0.80f, 2.40f, 9.0f, 14.0f, 0, false, {0.92f, 0.93f, 0.95f}, true, {0.20f, 0.30f, 0.60f}},
+    {"police_bike", "POLICE BIKE", 72.0f, 8.0f, 42.0f, 86.0f, 3.3f, 74.0f, 0.80f, 0.50f, 0.70f, 2.6f,
+     0.0f, 0.0f, 0.0f, 16.0f, 26.0f, 0, true, {0.92f, 0.93f, 0.95f}, true, {0.20f, 0.30f, 0.60f}},
 };
 
 int vehicleIndex(const char* id) {
@@ -655,6 +667,7 @@ void Game::updatePlayer(float dt) {
     stepSpring(C.bodyPitch, C.pitchVel, targetPitch, dt, SUSP_K, SUSP_C);
     stepSpring(C.bodyRoll, C.rollVel, targetRoll, dt, SUSP_K, SUSP_C);
     C.lat = stepLateral(C.lat, C.speed, steer, handbrake, tyreGrip, dt);
+    C.wheelSpin = std::fmod(C.wheelSpin + C.speed / 0.28f * dt, 6.2831853f);
 
     // Moving forward along the heading, and sideways for any slide.
     float nx = C.x + (std::sin(C.angle) * C.speed + std::cos(C.angle) * C.lat) * dt;
@@ -1104,6 +1117,7 @@ void Game::spawnCop(const RemotePlayer* target, bool hasTarget, uint32_t targetI
     bz = std::round((pz + std::sin(a) * rr) / CELL) * CELL;
   }
   Cop c;
+  c.veh = vehicleIndex(randi(0, 3) == 0 ? "police_suv" : "police");
   c.id = nextEntId++;
   if (nextEntId == 0) nextEntId = 1;
   c.target = targetId;
@@ -2604,7 +2618,7 @@ std::string speedTextFor(const Settings& settings, float units) {
 
 void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, Col col,
                          bool isCop, float t, float hp, float steer, int veh,
-                         float bodyPitch, float bodyRoll) const {
+                         float bodyPitch, float bodyRoll, float spin) const {
   const VehicleDef& def = defFor(veh);
   float fx = std::sin(yaw), fz = std::cos(yaw);
   float rx = std::cos(yaw), rz = -std::sin(yaw);
@@ -2729,6 +2743,20 @@ void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, 
     float hxo = (ws + 0.19f) * side;
     addWheel(x + fx * wf + rx * hxo, wheelY, z + fz * wf + rz * hxo, 0.02f, 0.30f, 0.30f, hub, yaw);
     addWheel(x + fx * wr + rx * hxo, wheelY, z + fz * wr + rz * hxo, 0.02f, 0.30f, 0.30f, hub, yaw);
+    // A dark spoke on each outer face turns with the wheel, so the spin is visible.
+    for (int side2 = -1; side2 <= 1; side2 += 2) {
+      float so = (ws + 0.22f) * side2;
+      for (float along : {wf, wr}) {
+        VisBox sp;
+        float px2 = x + fx * along, pz2 = z + fz * along;
+        sp.center = {px2 + rx * so, World::groundHeight(px2, pz2) + 0.30f, pz2 + rz * so};
+        sp.dims = {0.04f, 0.46f, 0.07f};
+        sp.yaw = yaw;
+        sp.pitch = spin;
+        sp.color = trim;
+        out.push_back(sp);
+      }
+    }
   }
 
   if (hp < 40.0f) {
@@ -2813,7 +2841,7 @@ void Game::buildBoxes(std::vector<VisBox>& out) const {
     buildCarBoxes(out, x, z, yaw, c.color, false, 0.0f, c.hp, 0.0f, c.veh);
   }
   for (const Cop& c : s.cops) {
-    buildCarBoxes(out, c.x, c.z, c.angle, {0.92f, 0.92f, 0.94f}, true, c.flash, 0.0f, 0.0f, 1);
+    buildCarBoxes(out, c.x, c.z, c.angle, {0.92f, 0.92f, 0.94f}, true, c.flash, 0.0f, 0.0f, c.veh);
   }
   for (const Ped& p : s.peds) {
     if (!p.dead) pedBoxes(p.x, p.z, p.dir, p.shirt, p.skin, p.walk);
@@ -2837,7 +2865,7 @@ void Game::buildBoxes(std::vector<VisBox>& out) const {
 
   if (s.inCar) {
     buildCarBoxes(out, s.car.x, s.car.z, s.car.angle, s.car.color, false, 0.0f, s.car.hp,
-                  s.car.steer, s.car.veh, s.car.bodyPitch, s.car.bodyRoll);
+                  s.car.steer, s.car.veh, s.car.bodyPitch, s.car.bodyRoll, s.car.wheelSpin);
   } else {
     stickBoxes(s.player.x, s.player.z, s.player.angle, {0.96f, 0.96f, 0.96f},
                {0.85f, 0.66f, 0.5f}, s.player.walk, s.player.jumpY);

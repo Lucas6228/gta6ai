@@ -17,7 +17,7 @@ namespace g6 {
 
 constexpr float FOV = 55.0f * PI / 180.0f;
 constexpr float PLAYER_R = 0.55f;
-constexpr int VEH_COUNT = 10;
+constexpr int VEH_COUNT = 16;
 
 struct VehicleDef {
   const char* id;
@@ -73,6 +73,7 @@ struct PlayerCar {
   float pitchVel = 0.0f, rollVel = 0.0f;
   float prevSpeed = 0.0f, prevAngle = 0.0f;
   float lat = 0.0f;  // sideways speed (slide), m/s
+  float wheelSpin = 0.0f;  // radians, for the spokes
 };
 
 struct Traffic {
@@ -106,6 +107,7 @@ struct Ped {
 
 struct Cop {
   uint32_t id = 0;
+  int veh = 1;  // which police vehicle this cop drives
   bool net = false;
   float x = 0.0f, z = 0.0f, angle = 0.0f, speed = 0.0f, r = 1.9f;
   float flash = 0.0f;
@@ -258,7 +260,7 @@ class Game {
   // rendering data
   void buildBoxes(std::vector<VisBox>& out) const;
   void buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, Col col,
-                     bool isCop, float t, float hp, float steer, int veh, float bodyPitch = 0.0f, float bodyRoll = 0.0f) const;
+                     bool isCop, float t, float hp, float steer, int veh, float bodyPitch = 0.0f, float bodyRoll = 0.0f, float spin = 0.0f) const;
 
   float randf(float a, float b);
   int randi(int a, int b);
