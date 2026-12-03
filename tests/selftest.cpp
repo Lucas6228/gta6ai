@@ -269,7 +269,7 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.3.6", std::string(GAME_VERSION) == "1.3.6");
+  check("game version is 1.3.6.1", std::string(GAME_VERSION) == "1.3.6.1");
   check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));

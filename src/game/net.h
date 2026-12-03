@@ -18,7 +18,7 @@ constexpr int NET_MAX_PLAYERS = 8;
 // Version handshake. Bump NET_PROTOCOL_VERSION whenever a packet type or layout
 // changes in a way older builds cannot read. Builds from before the handshake
 // (v1.1.0 and earlier) send no version message and are refused by the host.
-constexpr uint8_t NET_PROTOCOL_VERSION = 5;
+constexpr uint8_t NET_PROTOCOL_VERSION = 6;
 constexpr float NET_HANDSHAKE_TIMEOUT = 5.0f;
 inline bool netProtocolAccepted(uint8_t peerProtocol) {
   return peerProtocol == NET_PROTOCOL_VERSION;

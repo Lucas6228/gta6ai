@@ -1740,6 +1740,7 @@ void Game::sendWorld(uint32_t onlyPeer) {
     uint32_t id;
     float x, z, angle;
     uint8_t leaving;
+    uint8_t veh;
   };
   std::vector<CarEntry> cars;
   std::vector<CopEntry> cops;
@@ -1758,7 +1759,8 @@ void Game::sendWorld(uint32_t onlyPeer) {
   for (const Cop& c : s.cops) {
     if (!std::isfinite(c.x) || !std::isfinite(c.z) || !std::isfinite(c.angle)) continue;
     if (anchorDist2(c.x, c.z) > NET_COP_RANGE * NET_COP_RANGE) continue;
-    cops.push_back({c.id, c.x, c.z, c.angle, (uint8_t)(c.leaving ? 1 : 0)});
+    cops.push_back({c.id, c.x, c.z, c.angle, (uint8_t)(c.leaving ? 1 : 0),
+                    (uint8_t)clampi(c.veh, 0, VEH_COUNT - 1)});
     if (cops.size() >= 20) break;
   }
 
@@ -1784,6 +1786,7 @@ void Game::sendWorld(uint32_t onlyPeer) {
     w.f32(c.z);
     w.f32(c.angle);
     w.u8(c.leaving);
+    w.u8(c.veh);
   }
 
   if (onlyPeer != 0xFFFFFFFFu) net.sendTo(onlyPeer, w.data().data(), w.size());
@@ -1860,6 +1863,7 @@ void Game::applyWorld(ByteReader& r) {
     uint32_t id = r.u32();
     float x = r.f32(), z = r.f32(), angle = r.f32();
     uint8_t leaving = r.u8();
+    uint8_t copVeh = r.u8();
     if (!r.ok()) break;
     if (!std::isfinite(x) || !std::isfinite(z) || !std::isfinite(angle)) continue;
     seenCops.push_back(id);
@@ -1886,6 +1890,7 @@ void Game::applyWorld(ByteReader& r) {
     c.tz = z;
     c.tangle = angle;
     c.leaving = leaving != 0;
+    c.veh = clampi((int)copVeh, 0, VEH_COUNT - 1);
     c.miss = 0;
   }
 
@@ -2691,6 +2696,20 @@ void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, 
     Col wheel{0.045f, 0.045f, 0.055f};
     addWheel(x + fx * 1.45f, 0.05f, z + fz * 1.45f, 0.20f, 0.62f, 0.62f, wheel, yaw + steer * 0.5f);
     addWheel(x - fx * 1.45f, 0.05f, z - fz * 1.45f, 0.20f, 0.62f, 0.62f, wheel, yaw);
+    {
+      // Spokes turn with the wheels so the spin shows, as on the car wheels.
+      float brx = std::cos(yaw), brz = -std::sin(yaw);
+      for (float along : {1.45f, -1.45f}) {
+        VisBox sp;
+        float px3 = x + fx * along, pz3 = z + fz * along;
+        sp.center = {px3 + brx * 0.12f, World::groundHeight(px3, pz3) + 0.36f, pz3 + brz * 0.12f};
+        sp.dims = {0.03f, 0.50f, 0.07f};
+        sp.yaw = yaw;
+        sp.pitch = spin;
+        sp.color = {0.06f, 0.06f, 0.07f};
+        out.push_back(sp);
+      }
+    }
     add(x, 0.40f, z, 0.20f, 0.26f, 2.05f, {0.05f, 0.05f, 0.06f}, yaw);
     add(x, 0.52f, z, 0.42f, 0.34f, 0.60f, {0.08f, 0.08f, 0.09f}, yaw);
     add(x + fx * 0.30f, 0.74f, z + fz * 0.30f, 0.52f, 0.38f, 0.95f, col, yaw);
