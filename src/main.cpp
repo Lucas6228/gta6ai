@@ -8,6 +8,13 @@
 #include <raylib.h>
 #include <rlgl.h>
 
+#if defined(__ANDROID__)
+#include <android_native_app_glue.h>
+
+// raylib's Android backend defines this but does not declare it in raylib.h.
+extern "C" struct android_app *GetAndroidApp(void);
+#endif
+
 #include "audio/radio.h"
 #include "game/version.h"
 #include "game/game.h"
@@ -45,6 +52,9 @@ void printHelp() {
   std::puts("Online: host a game and share the 5-character room code.");
   std::puts("Friends join with: gta6 --join ROOMCODE");
   std::puts("Gameplay uses direct WebRTC peer links with STUN-assisted NAT traversal.");
+  std::puts("");
+  std::puts("Every car seats two. The first player in drives; if the driver leaves,");
+  std::puts("the passenger takes the wheel and the car stays for everyone else.");
 }
 
 }  // namespace
@@ -418,7 +428,13 @@ int runGame(int argc, char** argv) {
 
 int main(int argc, char** argv) {
 #if defined(__ANDROID__)
-  setConfigDirOverride(GetApplicationDirectory());
+  // Android has no writable working directory by default. Use the activity's
+  // internal storage, which raylib exposes through its android_app handle.
+  if (struct android_app* app = GetAndroidApp()) {
+    if (app->activity && app->activity->internalDataPath) {
+      setConfigDirOverride(app->activity->internalDataPath);
+    }
+  }
 #endif
   return runGame(argc, argv);
 }

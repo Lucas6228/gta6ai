@@ -1,0 +1,41 @@
+name: GTA6Web
+options:
+  bundleIdPrefix: com.gta6ai
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.4.0"
+    CURRENT_PROJECT_VERSION: "140000"
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+targets:
+  GTA6Web:
+    type: application
+    platform: iOS
+    sources:
+      - path: GTA6Web
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gta6ai.webgame
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: GTA6AI
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: NO
+        INFOPLIST_KEY_UIStatusBarHidden: YES
+        INFOPLIST_KEY_UIRequiresFullScreen: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_BITCODE: NO
+schemes:
+  GTA6Web:
+    build:
+      targets:
+        GTA6Web: all
+    run:
+      config: Release
+    archive:
+      config: Release

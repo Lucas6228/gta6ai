@@ -5,3 +5,16 @@ CMakeUserPresets.json
 *.user
 *.suo
 *.log
+
+# Android
+/mobile/android/.gradle/
+/mobile/android/build/
+/mobile/android/app/build/
+/mobile/android/local.properties
+/mobile/android/.idea/
+
+# iOS
+/mobile/ios/build/
+/mobile/ios/dist/
+/mobile/ios/GTA6Web.xcodeproj/
+/mobile/ios/DerivedData/

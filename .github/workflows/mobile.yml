@@ -1,0 +1,91 @@
+name: Build mobile sideload packages
+
+"on":
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK and CMake
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" \
+            "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build installable APK
+        working-directory: mobile/android
+        run: gradle --no-daemon assembleRelease
+
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk \
+             dist/gta6ai-android-1.4.0.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gta6ai-android-1.4.0
+          path: dist/gta6ai-android-1.4.0.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS unsigned IPA
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: mobile/ios
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        working-directory: mobile/ios
+        run: |
+          xcodebuild \
+            -project GTA6Web.xcodeproj \
+            -scheme GTA6Web \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package IPA
+        working-directory: mobile/ios
+        run: |
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/GTA6Web.app dist/Payload/
+          cd dist
+          zip -qry gta6ai-ios-1.4.0-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gta6ai-ios-1.4.0-unsigned
+          path: mobile/ios/dist/gta6ai-ios-1.4.0-unsigned.ipa
+          if-no-files-found: error

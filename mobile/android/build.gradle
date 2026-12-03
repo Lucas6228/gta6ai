@@ -1,0 +1,4 @@
+// Android Studio opens this folder as the project root.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}

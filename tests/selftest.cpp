@@ -269,8 +269,8 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.3.6.2", std::string(GAME_VERSION) == "1.3.6.2");
-  check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
+  check("game version is 1.4.0", std::string(GAME_VERSION) == "1.4.0");
+  check("current build speaks the latest protocol", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));
 }
@@ -358,6 +358,29 @@ void testTractionAndCamera() {
   check("turning past grip is cut back", understeerScale(60.0f, CAR_GRIP) < 0.6f);
 }
 
+void testOccupancyPersistence() {
+  Game g;
+  int bestVeh = -1;
+  bool occupied = true;
+  check("nearby vehicle is found at spawn", g.nearbyVehicle(bestVeh, occupied));
+  check("the spawn car is empty", !occupied);
+
+  g.toggleCar();
+  check("entering the spawn car works", g.s.inCar);
+  check("first player in becomes the driver", g.inCarAsDriver() && !g.inCarAsPassenger());
+  check("driver seat stores the local occupant", g.s.car.driver == g.localOccId());
+  check("passenger seat starts empty", g.s.car.passenger == NO_OCCUPANT);
+
+  uint32_t id = g.s.car.id;
+  g.toggleCar();
+  check("leaving the car returns the player to foot", !g.s.inCar);
+  bool stillParked = false;
+  for (const Parked& p : g.s.parked) {
+    if (p.id == id) stillParked = true;
+  }
+  check("an exited car stays parked in the world", stillParked);
+}
+
 void testBeachTraffic() {
   // A tile meets its neighbour exactly: horizontal footprint equals the grid spacing.
   float ang = std::atan(BEACH_SLOPE);
@@ -367,9 +390,20 @@ void testBeachTraffic() {
 
 void testSeatsAndFirstPerson() {
   Game g;
-  check("van seats four", g.seatCount(vehicleIndex("van")) == 4);
-  check("sport car seats two", g.seatCount(vehicleIndex("sport")) == 2);
-  check("bike seats two", g.seatCount(vehicleIndex("bike")) == 2);
+  bool allTwo = true;
+  for (int i = 0; i < VEH_COUNT; i++) {
+    if (g.seatCount(i) != CAR_SEATS) allTwo = false;
+  }
+  check("every vehicle is a two-seater", allTwo && CAR_SEATS == 2);
+  check("empty occupant sentinel differs from host", NO_OCCUPANT != 0u);
+  check("local id starts at host zero", g.localOccId() == 0u);
+  check("driver seat is recognised on foot first", !g.inCarAsDriver() && !g.inCarAsPassenger());
+  check("north-south green at the start of the cycle",
+        Game::trafficLightGreen(0, 0, 0, 1, 1.0f));
+  check("north-south stopped on yellow", !Game::trafficLightGreen(0, 0, 0, 1, 6.5f));
+  check("all red between phases", !Game::trafficLightGreen(0, 0, 1, 0, 7.5f));
+  check("east-west green later in the cycle", Game::trafficLightGreen(0, 0, 1, 0, 9.0f));
+  check("east-west stopped on yellow", !Game::trafficLightGreen(0, 0, 1, 0, 14.5f));
   check("first person starts off", !g.cam.firstPerson);
   g.toggleFirstPerson();
   check("first person turns on", g.cam.firstPerson);
@@ -397,6 +431,7 @@ int main() {
   testBeachAndSuspension();
   testTractionAndCamera();
   testSeatsAndFirstPerson();
+  testOccupancyPersistence();
   testBeachTraffic();
 
   std::printf("-------------\n%d checks, %d failure(s)\n", g_checks, g_failures);

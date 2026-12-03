@@ -19,6 +19,11 @@ constexpr float FOV = 55.0f * PI / 180.0f;
 constexpr float PLAYER_R = 0.55f;
 constexpr int VEH_COUNT = 16;
 
+// Occupant ids are network player ids. The host (and single-player) is 0,
+// guests get 1..7. NO_OCCUPANT means "seat empty".
+constexpr uint32_t NO_OCCUPANT = 0xFFFFFFFFu;
+constexpr int CAR_SEATS = 2;
+
 struct VehicleDef {
   const char* id;
   const char* label;
@@ -69,6 +74,10 @@ struct PlayerCar {
   float steer = 0.0f;
   Col color{0.8f, 0.8f, 0.8f};
   int veh = 1;
+  // Stable identity of this car across the network, and who is inside.
+  uint32_t id = 0;
+  uint32_t driver = NO_OCCUPANT;
+  uint32_t passenger = NO_OCCUPANT;
   // Suspension: the body leans in corners and dips under braking.
   float bodyPitch = 0.0f, bodyRoll = 0.0f;
   float pitchVel = 0.0f, rollVel = 0.0f;
@@ -83,6 +92,7 @@ struct Traffic {
   int i = 0, j = 0, ni = 0, nj = 0;
   float t = 0.0f;
   float spd = 0.0f;
+  float spdNow = 0.0f;  // smoothed speed, so lights and traffic do not teleport
   float stun = 0.0f;
   float hp = 100.0f;
   int veh = 1;
@@ -93,9 +103,15 @@ struct Traffic {
 };
 
 struct Parked {
+  uint32_t id = 0;
   float x = 0.0f, z = 0.0f, yaw = 0.0f;
   Col color{0.8f, 0.8f, 0.8f};
   int veh = 1;
+  float hp = 100.0f;
+  uint32_t driver = NO_OCCUPANT;
+  uint32_t passenger = NO_OCCUPANT;
+  bool net = false;  // mirrored from the host
+  int miss = 0;      // host snapshots without this car
 };
 
 struct Ped {
@@ -170,6 +186,9 @@ struct RemotePlayer {
   int carType = 1;
   Col carColor{0.7f, 0.7f, 0.7f};
   bool hasCarColor = false;
+  uint32_t carId = 0;     // car this player occupies (0 when on foot)
+  uint8_t seat = 255;      // 255 on foot, 0 driver, 1 passenger
+  uint32_t passengerId = NO_OCCUPANT;  // host bookkeeping when this player drives
   float hp = 100.0f;
   int wanted = 0;
   bool busted = false;
@@ -299,8 +318,15 @@ class Game {
   float wipeLock = 0.0f;  // seconds of full-lock, near-top-speed turning
   void requestJump() { jumpRequested = true; }
   void toggleFirstPerson();
-  // Seats in a vehicle type: two-seaters carry 2, vans carry 4.
+  // Every vehicle is a two-seater: seat 0 is the driver, seat 1 the passenger.
   int seatCount(int veh) const;
+  bool inCarAsDriver() const;
+  bool inCarAsPassenger() const;
+  uint32_t localOccId() const { return selfId; }
+  // Closest vehicle the local player could use, for the HUD prompt.
+  bool nearbyVehicle(int& veh, bool& occupied) const;
+  // Host-side traffic signal used by the simulation and by tests.
+  static bool trafficLightGreen(int i, int j, int di, int dj, float t);
 
   struct NetSend {
     float sendAccum = 0.0f;
@@ -361,7 +387,8 @@ class Game {
   bool copCanSee(const Cop& c, float tx, float tz, int wanted) const;
   void trafficPos(const Traffic& c, float& x, float& z, float& yaw) const;
   void nearestCar(float x, float z, float maxD, bool& found, bool& isTraffic,
-                  size_t& index, float& ox, float& oz, float& yaw, Col& color, int& veh) const;
+                  size_t& index, float& ox, float& oz, float& yaw, Col& color, int& veh,
+                  uint32_t& carId, uint32_t& driverId, bool& passengerSeatFree) const;
   void pushCircleOut(float& x, float& z, float r, float ox, float oz, float orad, bool& hit);
   float collideCarWithObstacle(float ox, float oz, float orad, float ovx, float ovz);
   bool collideFootWithObstacle(float ox, float oz, float orad, float carVx, float carVz, bool canHurt);
@@ -374,10 +401,27 @@ class Game {
   const RemotePlayer* findRemote(uint32_t id) const;
   Traffic* findNetCar(uint32_t id);
   Cop* findNetCop(uint32_t id);
+  Parked* findParked(uint32_t id);
   void netSelfApplyShot(float x, float z, float dx, float dz);
   void netWallBetween(float ax, float az, float bx, float bz, bool& out) const;
   void rebuildGuestWorld();
   const VehicleDef& defFor(int veh) const;
+
+  // Occupancy and parked-car networking.
+  void enterVehicle(const PlayerCar& car, uint32_t driverId, uint32_t passengerId);
+  void adoptVehicle(uint32_t carId, uint32_t driverId, uint32_t passengerId, float x, float z,
+                    float yaw, int veh, Col color, float hp);
+  void parkCar(uint32_t carId, float x, float z, float yaw, int veh, Col color, float hp);
+  void broadcastOccupancy(uint32_t carId, uint32_t driver, uint32_t passenger, float x, float z,
+                          float yaw, int veh, Col color, float hp);
+  void sendOccupancyTo(uint32_t peer, uint32_t carId, uint32_t driver, uint32_t passenger,
+                       float x, float z, float yaw, int veh, Col color, float hp);
+  void handleEnterRequest(uint32_t peer, ByteReader& r);
+  void handleExitRequest(uint32_t peer, ByteReader& r);
+  void handleOccupancy(ByteReader& r);
+  void handlePeerLeft(uint32_t peer);
+  void applyParkedSnapshot(ByteReader& r);
+  void updatePassenger(float dt);
 
   std::mt19937 rng_;
   float netGuestCopTick_ = 0.0f;

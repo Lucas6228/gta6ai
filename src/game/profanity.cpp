@@ -232,7 +232,28 @@ std::string sanitizeChat(const std::string& raw) {
   if (s.size() > 80) s = s.substr(0, 80);
   if (s.empty()) return "";
   // Check the full message so spacing or punctuation cannot split a slur apart.
-  if (isBlockedChatText(s)) return maskName(s);
+  if (isBlockedChatText(s)) {
+    // Mask only the offending words, so ordinary text in the same message is
+    // still readable. If the slur was split across words, mask everything.
+    std::string out;
+    bool masked = false;
+    size_t pos = 0;
+    while (pos <= s.size()) {
+      size_t sp = s.find(' ', pos);
+      if (sp == std::string::npos) sp = s.size();
+      std::string tok = s.substr(pos, sp - pos);
+      if (!tok.empty() && isBlockedChatText(tok)) {
+        out += maskName(tok);
+        masked = true;
+      } else {
+        out += tok;
+      }
+      if (sp < s.size()) out += ' ';
+      if (sp == s.size()) break;
+      pos = sp + 1;
+    }
+    return masked ? out : maskName(s);
+  }
   return s;
 }
 

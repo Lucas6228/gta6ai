@@ -421,7 +421,9 @@ void UI::drawHud(Game& game, UiState& st, float dt) {
     const VehicleDef& def = VEHICLES[clampi(game.s.car.veh, 0, VEH_COUNT - 1)];
     float shown = std::abs(game.s.car.speed) * (game.settings.units == "mph" ? 2.23694f : 3.6f);
     std::string unit = game.settings.units == "mph" ? "MPH" : "KM/H";
-    textRight(def.label, (float)W - 18.0f, (float)H - 62.0f, 12.0f, Color{255, 255, 255, 140});
+    std::string vlabel = def.label;
+    if (game.inCarAsPassenger()) vlabel += "  -  PASSENGER";
+    textRight(vlabel, (float)W - 18.0f, (float)H - 62.0f, 12.0f, Color{255, 255, 255, 140});
     textRight(std::to_string((int)std::round(shown)), (float)W - 78.0f, (float)H - 48.0f, 34.0f,
               Color{255, 255, 255, 235});
     textRight(unit, (float)W - 18.0f, (float)H - 38.0f, 13.0f, Color{255, 255, 255, 128});
@@ -429,28 +431,11 @@ void UI::drawHud(Game& game, UiState& st, float dt) {
 
   // ---- jack prompt
   if (!game.s.inCar && game.s.busted <= 0.0f) {
-    float bx = game.s.player.x, bz = game.s.player.z;
-    float best = 5.5f * 5.5f;
     int bestVeh = -1;
-    for (const Parked& pk : game.s.parked) {
-      float d = dist2(pk.x, pk.z, bx, bz);
-      if (d < best) {
-        best = d;
-        bestVeh = pk.veh;
-      }
-    }
-    for (const Traffic& tc : game.s.cars) {
-      float x, z;
-      approxTrafficPos(tc, x, z);
-      float d = dist2(x, z, bx, bz);
-      if (d < best) {
-        best = d;
-        bestVeh = tc.veh;
-      }
-    }
-    if (bestVeh >= 0) {
+    bool occupied = false;
+    if (game.nearbyVehicle(bestVeh, occupied)) {
       const VehicleDef& def = VEHICLES[clampi(bestVeh, 0, VEH_COUNT - 1)];
-      std::string label = std::string("[E]  JACK ") + def.label;
+      std::string label = std::string(occupied ? "[E]  RIDE " : "[E]  DRIVE ") + def.label;
       float tw = textW(label, 13.0f);
       Rectangle pr{((float)W - tw) * 0.5f - 12.0f, (float)H - 96.0f, tw + 24.0f, 30.0f};
       DrawRectangleRounded(pr, 0.35f, 6, Color{0, 0, 0, 150});
@@ -731,6 +716,9 @@ void UI::drawHelp(UiState& st) {
       "P                   pause menu",
       "F1                  this help",
       "ESC                 close menus / release mouse",
+      "",
+      "Cars seat two: the first player in drives, and the",
+      "passenger takes over when the driver leaves.",
       "",
       "Gamepad: left stick move, right stick look,",
       "RT fire, A vehicle, LT/B sprint+handbrake,",

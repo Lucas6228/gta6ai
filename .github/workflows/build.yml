@@ -22,6 +22,9 @@ jobs:
           - os: ubuntu-24.04
             artifact: gta6-linux-x64
             binary: build/gta6
+          - os: macos-14
+            artifact: gta6-macos-arm64
+            binary: build/gta6
 
     steps:
       - uses: actions/checkout@v4
@@ -37,9 +40,19 @@ jobs:
         shell: pwsh
         run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openssl:x64-windows-static'
 
+      - name: Install macOS WebRTC crypto dependency
+        if: runner.os == 'macOS'
+        run: brew install openssl@3
+
       - name: Configure Linux
         if: runner.os == 'Linux'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure macOS
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$(brew --prefix openssl@3)"
 
       - name: Configure Windows
         if: runner.os == 'Windows'

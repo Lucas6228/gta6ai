@@ -178,6 +178,7 @@ void Game::resetWorld() {
   float bx = 1.8f, bz = 5.0f;
   if (world.hitsBuilding(bx, bz, 1.0f)) spawnPointNear(6.0f, 11.0f, bx, bz);
   Parked bb;
+  bb.id = nextEntId++;
   bb.x = bx;
   bb.z = bz;
   bb.yaw = 0.0f;
@@ -207,11 +208,18 @@ void Game::addLook(float dx, float dy) {
 }
 
 int Game::seatCount(int veh) const {
-  const std::string id = defFor(veh).id;
-  if (id == "van") return 4;
-  if (id == "coupe" || id == "sport" || id == "super" || id == "blackbird" ||
-      id == "bike" || id == "dirtbike" || id == "police_bike") return 2;
-  return 4;
+  (void)veh;
+  // v1.4.0: every vehicle is a two-seater. The first player in is the driver.
+  return CAR_SEATS;
+}
+
+bool Game::inCarAsDriver() const {
+  return s.inCar && (s.car.driver == localOccId() || s.car.driver == NO_OCCUPANT);
+}
+
+bool Game::inCarAsPassenger() const {
+  return s.inCar && s.car.driver != localOccId() && s.car.driver != NO_OCCUPANT &&
+         s.car.passenger == localOccId();
 }
 
 void Game::toggleFirstPerson() {
@@ -353,10 +361,65 @@ void Game::resetStats() {
   flash("STATS RESET");
 }
 
+void Game::enterVehicle(const PlayerCar& car, uint32_t driverId, uint32_t passengerId) {
+  s.car = car;
+  s.car.driver = driverId;
+  s.car.passenger = passengerId;
+  s.car.speed = 0.0f;
+  s.car.steer = 0.0f;
+  s.car.lat = 0.0f;
+  s.car.bodyPitch = s.car.bodyRoll = 0.0f;
+  s.car.pitchVel = s.car.rollVel = 0.0f;
+  s.car.prevSpeed = s.car.prevAngle = 0.0f;
+  s.car.wheelSpin = 0.0f;
+  s.inCar = true;
+  s.player.x = car.x;
+  s.player.z = car.z;
+  s.player.angle = car.angle;
+}
+
+void Game::parkCar(uint32_t carId, float x, float z, float yaw, int veh, Col color, float hp) {
+  if (carId == 0) carId = nextEntId++;
+  for (Parked& pk : s.parked) {
+    if (pk.id != carId) continue;
+    pk.x = x;
+    pk.z = z;
+    pk.yaw = yaw;
+    pk.veh = veh;
+    pk.color = color;
+    pk.hp = hp;
+    pk.driver = NO_OCCUPANT;
+    pk.passenger = NO_OCCUPANT;
+    return;
+  }
+  Parked pk;
+  pk.id = carId;
+  pk.x = x;
+  pk.z = z;
+  pk.yaw = yaw;
+  pk.veh = veh;
+  pk.color = color;
+  pk.hp = hp;
+  s.parked.push_back(pk);
+  // Cars now stay around for other players. Keep a generous cap so a very long
+  // session cannot grow the list without bound.
+  while (s.parked.size() > 64) s.parked.erase(s.parked.begin());
+}
+
+Parked* Game::findParked(uint32_t id) {
+  for (Parked& pk : s.parked) {
+    if (pk.id == id) return &pk;
+  }
+  return nullptr;
+}
+
 void Game::toggleCar() {
   if (s.busted > 0.0f) return;
+  const uint32_t me = localOccId();
+
   if (s.inCar) {
     const PlayerCar C = s.car;
+    const bool wasDriver = (C.driver == me || C.driver == NO_OCCUPANT);
     const float offs[4] = {PI * 0.5f, -PI * 0.5f, PI, 0.0f};
     bool placed = false;
     for (float off : offs) {
@@ -374,33 +437,79 @@ void Game::toggleCar() {
       s.player.x = C.x;
       s.player.z = C.z;
     }
-    Parked pk;
-    pk.x = C.x;
-    pk.z = C.z;
-    pk.yaw = C.angle;
-    pk.color = C.color;
-    pk.veh = C.veh;
-    s.parked.push_back(pk);
-    if (s.parked.size() > 14) s.parked.erase(s.parked.begin());
     s.inCar = false;
-    flash("ON FOOT");
+    s.car.speed = 0.0f;
+    s.car.driver = NO_OCCUPANT;
+    s.car.passenger = NO_OCCUPANT;
+
+    if (!net.online()) {
+      if (wasDriver) parkCar(C.id, C.x, C.z, C.angle, C.veh, C.color, C.hp);
+      flash("ON FOOT");
+      return;
+    }
+
+    if (net.hosting()) {
+      if (wasDriver) {
+        RemotePlayer* pass = (C.passenger != NO_OCCUPANT && C.passenger != me)
+                                 ? findRemote(C.passenger)
+                                 : nullptr;
+        if (pass) {
+          // The passenger takes the wheel without anyone leaving the car.
+          pass->carId = C.id;
+          pass->seat = 0;
+          pass->inCar = true;
+          pass->passengerId = NO_OCCUPANT;
+          broadcastOccupancy(C.id, pass->id, NO_OCCUPANT, C.x, C.z, C.angle, C.veh, C.color, C.hp);
+          flash("PASSENGER IS NOW DRIVING");
+        } else {
+          parkCar(C.id, C.x, C.z, C.angle, C.veh, C.color, C.hp);
+          broadcastOccupancy(C.id, NO_OCCUPANT, NO_OCCUPANT, C.x, C.z, C.angle, C.veh, C.color,
+                             C.hp);
+          flash("ON FOOT");
+        }
+      } else {
+        // The host was the passenger; clear the seat for the remote driver.
+        RemotePlayer* driver = findRemote(C.driver);
+        if (driver && driver->carId == C.id) driver->passengerId = NO_OCCUPANT;
+        broadcastOccupancy(C.id, C.driver, NO_OCCUPANT, C.x, C.z, C.angle, C.veh, C.color, C.hp);
+        flash("ON FOOT");
+      }
+    } else {
+      // The host decides whether this car is parked or handed to a passenger.
+      ByteWriter w;
+      w.u8('x');
+      w.u32(0);
+      w.u32(C.id);
+      w.u8(wasDriver ? 0 : 1);
+      net.sendToHost(w.data().data(), w.size());
+      flash(wasDriver ? "LEFT THE VEHICLE" : "ON FOOT");
+    }
     return;
   }
 
-  bool found = false, isTraffic = false;
+  bool found = false, isTraffic = false, seatFree = false;
   size_t index = 0;
   float fx = 0, fz = 0, fyaw = 0;
   Col fcol{};
   int fveh = 1;
-  nearestCar(s.player.x, s.player.z, 5.5f, found, isTraffic, index, fx, fz, fyaw, fcol, fveh);
+  uint32_t carId = 0, driverId = NO_OCCUPANT;
+  nearestCar(s.player.x, s.player.z, 5.5f, found, isTraffic, index, fx, fz, fyaw, fcol, fveh,
+             carId, driverId, seatFree);
   if (!found) {
     flash("NO CAR NEARBY");
     return;
   }
 
-  if (isTraffic) {
-    if (index < s.cars.size()) {
+  const VehicleDef& def = defFor(fveh);
+
+  if (driverId == NO_OCCUPANT) {
+    // Empty car: the local player becomes the driver. Jacking an AI car keeps
+    // its current damage; entering a parked car keeps the damage it had.
+    float hp = 100.0f;
+    if (isTraffic && index < s.cars.size()) {
       Traffic& tc = s.cars[index];
+      carId = tc.id;
+      hp = tc.hp;
       if (tc.net && net.guest()) {
         ByteWriter w;
         w.u8('j');
@@ -409,26 +518,69 @@ void Game::toggleCar() {
         net.sendToHost(w.data().data(), w.size());
       }
       s.cars.erase(s.cars.begin() + (long)index);
+    } else if (!isTraffic && index < s.parked.size()) {
+      carId = s.parked[index].id;
+      hp = s.parked[index].hp;
+      s.parked.erase(s.parked.begin() + (long)index);
     }
-  } else if (index < s.parked.size()) {
-    s.parked.erase(s.parked.begin() + (long)index);
+    if (carId == 0) carId = nextEntId++;
+
+    PlayerCar C;
+    C.id = carId;
+    C.x = fx;
+    C.z = fz;
+    C.angle = fyaw;
+    C.r = def.r;
+    C.hp = clampf(hp, 1.0f, 100.0f);
+    C.color = fcol;
+    C.veh = fveh;
+    enterVehicle(C, me, NO_OCCUPANT);
+
+    if (net.guest()) {
+      ByteWriter w;
+      w.u8('e');
+      w.u32(0);
+      w.u32(carId);
+      w.u8(0);
+      net.sendToHost(w.data().data(), w.size());
+    } else if (net.hosting()) {
+      broadcastOccupancy(carId, me, NO_OCCUPANT, C.x, C.z, C.angle, C.veh, C.color, C.hp);
+    }
+    s.score += 25.0;
+    flash(def.id == std::string("blackbird") ? "BLACKBIRD - 300 MPH"
+                                             : std::string("JACKED - ") + def.label);
+    return;
   }
 
-  const VehicleDef& def = defFor(fveh);
-  s.car = PlayerCar{};
-  s.car.x = fx;
-  s.car.z = fz;
-  s.car.angle = fyaw;
-  s.car.speed = 0.0f;
-  s.car.r = def.r;
-  s.car.hp = 100.0f;
-  s.car.color = fcol;
-  s.car.veh = fveh;
-  s.inCar = true;
-  s.player.x = fx;
-  s.player.z = fz;
-  s.score += 25.0;
-  flash(def.id == std::string("blackbird") ? "BLACKBIRD - 300 MPH" : std::string("JACKED - ") + def.label);
+  // The car already has a driver. Take the free passenger seat.
+  if (!seatFree) {
+    flash("VEHICLE FULL");
+    return;
+  }
+  PlayerCar C;
+  C.id = carId;
+  C.x = fx;
+  C.z = fz;
+  C.angle = fyaw;
+  C.r = def.r;
+  C.hp = 100.0f;
+  C.color = fcol;
+  C.veh = fveh;
+  enterVehicle(C, driverId, me);
+
+  if (net.guest()) {
+    ByteWriter w;
+    w.u8('e');
+    w.u32(0);
+    w.u32(carId);
+    w.u8(1);
+    net.sendToHost(w.data().data(), w.size());
+  } else if (net.hosting()) {
+    RemotePlayer* driver = findRemote(driverId);
+    if (driver) driver->passengerId = me;
+    broadcastOccupancy(carId, driverId, me, C.x, C.z, C.angle, C.veh, C.color, C.hp);
+  }
+  flash("PASSENGER SEAT");
 }
 
 void Game::shoot() {
@@ -639,6 +791,10 @@ void Game::updatePlayer(float dt) {
   s.moving = false;
 
   if (s.inCar) {
+    if (inCarAsPassenger()) {
+      updatePassenger(dt);
+      return;
+    }
     PlayerCar& C = s.car;
     if (!std::isfinite(C.hp)) C.hp = 100.0f;
     float throttle = moveZ;
@@ -826,6 +982,48 @@ void Game::updatePlayer(float dt) {
   }
 }
 
+void Game::updatePassenger(float dt) {
+  Player& P = s.player;
+  RemotePlayer* driver = findRemote(s.car.driver);
+  if (driver && driver->inCar && driver->carId == s.car.id) {
+    // Follow the driver's replicated car. Interpolating here keeps the ride
+    // smooth even though the driver only sends state 15 times a second.
+    float k = 1.0f - std::exp(-14.0f * dt);
+    float dx = driver->x - s.car.x;
+    float dz = driver->z - s.car.z;
+    s.car.x += dx * k;
+    s.car.z += dz * k;
+    s.car.angle = angNorm(s.car.angle + angNorm(driver->carAngle - s.car.angle) * k);
+    s.car.veh = clampi(driver->carType, 0, VEH_COUNT - 1);
+    if (driver->hasCarColor) s.car.color = driver->carColor;
+    s.car.speed = std::min(60.0f, std::sqrt(dx * dx + dz * dz) / std::max(dt, 1e-4f));
+    s.car.bodyPitch = s.car.bodyRoll = 0.0f;
+    P.x = s.car.x;
+    P.z = s.car.z;
+    P.angle = s.car.angle;
+    return;
+  }
+
+  // The driver disappeared (left or disconnected). Take the wheel locally.
+  s.car.driver = localOccId();
+  s.car.passenger = NO_OCCUPANT;
+  s.car.speed = 0.0f;
+  P.x = s.car.x;
+  P.z = s.car.z;
+  if (net.guest()) {
+    ByteWriter w;
+    w.u8('e');
+    w.u32(0);
+    w.u32(s.car.id);
+    w.u8(0);
+    net.sendToHost(w.data().data(), w.size());
+  } else if (net.hosting()) {
+    broadcastOccupancy(s.car.id, localOccId(), NO_OCCUPANT, s.car.x, s.car.z, s.car.angle,
+                       s.car.veh, s.car.color, s.car.hp);
+  }
+  flash("YOU ARE NOW DRIVING");
+}
+
 void Game::applyVehicleColor(int veh, Col& out) {
   const VehicleDef& def = defFor(veh);
   if (def.fixed) {
@@ -868,6 +1066,7 @@ void Game::makeTrafficCar(Traffic& c, float ox, float oz) {
   c.nj = j + dirs[d2][1];
   c.t = randf(0.0f, 1.0f);
   c.spd = randf(VEHICLES[vt].spdMin, VEHICLES[vt].spdMax);
+  c.spdNow = c.spd;
   c.stun = 0.0f;
   c.hp = 100.0f;
   c.veh = vt;
@@ -893,6 +1092,20 @@ void Game::trafficPos(const Traffic& c, float& x, float& z, float& yaw) const {
   x = ax + dx * c.t + rx * off;
   z = az + dz * c.t + rz * off;
   yaw = std::atan2(dx, dz);
+}
+
+bool Game::trafficLightGreen(int i, int j, int di, int dj, float t) {
+  (void)i;
+  (void)j;
+  // Sixteen second cycle shared by every crossing. North-south gets green
+  // first, then east-west, with an all-red gap between phases.
+  float phase = std::fmod(t, 16.0f);
+  if (phase < 0.0f) phase += 16.0f;
+  bool northSouth = (di == 0 && dj != 0);
+  bool eastWest = (dj == 0 && di != 0);
+  if (northSouth) return phase < 6.0f;
+  if (eastWest) return phase >= 8.0f && phase < 14.0f;
+  return false;
 }
 
 void Game::spawnPointNear(float minD, float maxD, float& outX, float& outZ) {
@@ -953,22 +1166,69 @@ void Game::updateTraffic(float dt) {
     if (c.stun > 0.0f) {
       c.stun = std::max(0.0f, c.stun - dt);
     } else {
-      c.t += (c.spd * dt) / CELL;
+      float x0, z0, yaw0;
+      trafficPos(c, x0, z0, yaw0);
+      float fx = std::sin(yaw0), fz = std::cos(yaw0);
+      float rx = fz, rz = -fx;
+
+      // Desired speed starts at the road's limit, then traffic lights and the
+      // car in front pull it down. spdNow smooths the change so cars brake and
+      // pull away instead of snapping between speeds.
+      float want = c.spd;
+      bool redAhead = false;
+      if (c.t > 0.60f) {
+        int di = c.ni - c.i, dj = c.nj - c.j;
+        if (!trafficLightGreen(c.ni, c.nj, di, dj, s.t)) {
+          want = 0.0f;
+          redAhead = true;
+        }
+      }
+
+      float gap = std::numeric_limits<float>::infinity();
+      auto consider = [&](float ox, float oz) {
+        float dx = ox - x0, dz = oz - z0;
+        float fwd = dx * fx + dz * fz;
+        float lat = std::abs(dx * rx + dz * rz);
+        if (fwd > 0.5f && fwd < gap && lat < 2.4f) gap = fwd;
+      };
+      for (const Traffic& o : s.cars) {
+        if (&o == &c) continue;
+        float ox, oz, oyaw;
+        trafficPos(o, ox, oz, oyaw);
+        consider(ox, oz);
+      }
+      if (s.inCar) consider(s.car.x, s.car.z);
+      if (gap < 13.0f) want = std::min(want, std::max(0.0f, (gap - 3.5f) * 2.2f));
+
+      c.spdNow = lerpf(c.spdNow, want, 1.0f - std::exp(-4.5f * dt));
+      float nextT = c.t + (c.spdNow * dt) / CELL;
+      // Stop at the line rather than creeping through a red light.
+      if (redAhead && c.t <= 0.72f && nextT > 0.72f) {
+        nextT = 0.72f;
+        c.spdNow = 0.0f;
+      }
+      c.t = nextT;
       if (c.t >= 1.0f) {
         c.t -= 1.0f;
         int odi = c.ni - c.i, odj = c.nj - c.j;
         c.i = c.ni;
         c.j = c.nj;
-        static const int dirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        static const int dirs2[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         int opts[4][2];
         int oc = 0;
         for (int d = 0; d < 4; d++) {
-          if (dirs[d][0] == -odi && dirs[d][1] == -odj) continue;
-          opts[oc][0] = dirs[d][0];
-          opts[oc][1] = dirs[d][1];
+          if (dirs2[d][0] == -odi && dirs2[d][1] == -odj) continue;
+          opts[oc][0] = dirs2[d][0];
+          opts[oc][1] = dirs2[d][1];
           oc++;
         }
-        int nd = randi(0, oc - 1);
+        // Most drivers carry straight on through an intersection; only some
+        // take a turn. This keeps the roads looking like through-traffic.
+        int straight = -1;
+        for (int k = 0; k < oc; k++) {
+          if (opts[k][0] == odi && opts[k][1] == odj) straight = k;
+        }
+        int nd = (straight >= 0 && randf(0.0f, 1.0f) < 0.62f) ? straight : randi(0, oc - 1);
         c.ni = c.i + opts[nd][0];
         c.nj = c.j + opts[nd][1];
         c.t = clampf(c.t, 0.0f, 0.99f);
@@ -993,6 +1253,17 @@ void Game::updateTraffic(float dt) {
     float x, z, yaw;
     trafficPos(c, x, z, yaw);
     if (!World::inMap(x, z) || World::edgeDist(x, z) < BEACH_W + 6.0f) continue;
+    // Keep new cars apart so they do not spawn into each other's bumpers.
+    bool crowded = false;
+    for (const Traffic& o : s.cars) {
+      float ox, oz, oyaw;
+      trafficPos(o, ox, oz, oyaw);
+      if (dist2f(x, z, ox, oz) < 26.0f * 26.0f) {
+        crowded = true;
+        break;
+      }
+    }
+    if (crowded) continue;
     s.cars.push_back(c);
   }
 }
@@ -1583,9 +1854,16 @@ void Game::spawnRagdoll(float x, float z, float yaw, Col shirt, Col skin, float 
 }
 
 void Game::nearestCar(float x, float z, float maxD, bool& found, bool& isTraffic, size_t& index,
-                      float& ox, float& oz, float& yaw, Col& color, int& veh) const {
+                      float& ox, float& oz, float& yaw, Col& color, int& veh,
+                      uint32_t& carId, uint32_t& driverId, bool& passengerSeatFree) const {
   found = false;
+  isTraffic = false;
+  index = 0;
+  carId = 0;
+  driverId = NO_OCCUPANT;
+  passengerSeatFree = false;
   float bd = maxD * maxD;
+
   for (size_t i = 0; i < s.cars.size(); i++) {
     float px, pz, pyaw;
     trafficPos(s.cars[i], px, pz, pyaw);
@@ -1600,10 +1878,16 @@ void Game::nearestCar(float x, float z, float maxD, bool& found, bool& isTraffic
       yaw = pyaw;
       color = s.cars[i].color;
       veh = s.cars[i].veh;
+      carId = s.cars[i].id;
+      driverId = NO_OCCUPANT;
+      passengerSeatFree = true;
     }
   }
+
   for (size_t i = 0; i < s.parked.size(); i++) {
     const Parked& pk = s.parked[i];
+    // A parked car that already carries two people is not enterable.
+    if (pk.driver != NO_OCCUPANT && pk.passenger != NO_OCCUPANT) continue;
     float d = dist2f(pk.x, pk.z, x, z);
     if (d < bd) {
       bd = d;
@@ -1615,8 +1899,73 @@ void Game::nearestCar(float x, float z, float maxD, bool& found, bool& isTraffic
       yaw = pk.yaw;
       color = pk.color;
       veh = pk.veh;
+      carId = pk.id;
+      driverId = pk.driver;
+      passengerSeatFree = (pk.driver != NO_OCCUPANT && pk.passenger == NO_OCCUPANT);
     }
   }
+
+  // Cars currently driven by other players are not traffic or parked entries;
+  // they exist as remote player state. Their passenger seat can be taken.
+  for (const RemotePlayer& r : remotes) {
+    if (r.busted || !r.inCar || r.seat != 0) continue;
+    float d = dist2f(r.x, r.z, x, z);
+    if (d < bd) {
+      bd = d;
+      found = true;
+      isTraffic = false;
+      index = 0;
+      ox = r.x;
+      oz = r.z;
+      yaw = r.carAngle;
+      color = r.hasCarColor ? r.carColor : r.color;
+      veh = clampi(r.carType, 0, VEH_COUNT - 1);
+      carId = r.carId;
+      driverId = r.id;
+      passengerSeatFree = (r.passengerId == NO_OCCUPANT);
+    }
+  }
+}
+
+bool Game::nearbyVehicle(int& veh, bool& occupied) const {
+  float x = s.player.x, z = s.player.z;
+  float bd = 5.5f * 5.5f;
+  bool found = false;
+  veh = -1;
+  occupied = false;
+
+  for (const Parked& pk : s.parked) {
+    if (pk.driver != NO_OCCUPANT && pk.passenger != NO_OCCUPANT) continue;
+    float d = dist2f(pk.x, pk.z, x, z);
+    if (d < bd) {
+      bd = d;
+      found = true;
+      veh = pk.veh;
+      occupied = pk.driver != NO_OCCUPANT;
+    }
+  }
+  for (const Traffic& tc : s.cars) {
+    float px, pz, pyaw;
+    trafficPos(tc, px, pz, pyaw);
+    float d = dist2f(px, pz, x, z);
+    if (d < bd) {
+      bd = d;
+      found = true;
+      veh = tc.veh;
+      occupied = false;
+    }
+  }
+  for (const RemotePlayer& r : remotes) {
+    if (r.busted || !r.inCar || r.seat != 0) continue;
+    float d = dist2f(r.x, r.z, x, z);
+    if (d < bd) {
+      bd = d;
+      found = true;
+      veh = clampi(r.carType, 0, VEH_COUNT - 1);
+      occupied = true;
+    }
+  }
+  return found;
 }
 
 void Game::updateNet(float dt) {
@@ -1674,6 +2023,7 @@ void Game::updateNet(float dt) {
     RemotePlayer& c = remotes[i];
     c.idle += dt;
     if (c.idle > 6.0f) {
+      if (net.hosting()) handlePeerLeft(c.id);
       remotes.erase(remotes.begin() + (long)i);
       continue;
     }
@@ -1713,6 +2063,11 @@ void Game::sendState() {
   w.u8((uint8_t)clampi((int)std::round(s.player.hp), 0, 100));
   w.u8((uint8_t)clampi(s.wanted, 0, 5));
   w.u8(s.busted > 0.0f ? 1 : 0);
+  w.u32(s.inCar ? s.car.id : 0);
+  w.u8(s.inCar ? (uint8_t)(inCarAsDriver() ? 0 : 1) : 255);
+  // The driver's passenger id lets every client see whether seat 1 is free,
+  // even if they joined after the car was already occupied.
+  w.u32((s.inCar && inCarAsDriver()) ? s.car.passenger : NO_OCCUPANT);
 
   if (net.hosting()) net.broadcast(w.data().data(), w.size());
   else net.sendToHost(w.data().data(), w.size());
@@ -1755,8 +2110,14 @@ void Game::sendWorld(uint32_t onlyPeer) {
     uint8_t leaving;
     uint8_t veh;
   };
+  struct ParkedEntry {
+    uint32_t id;
+    float x, z, yaw;
+    uint8_t r, g, b, hp, veh;
+  };
   std::vector<CarEntry> cars;
   std::vector<CopEntry> cops;
+  std::vector<ParkedEntry> parked;
 
   for (const Traffic& c : s.cars) {
     float x, z, yaw;
@@ -1775,6 +2136,17 @@ void Game::sendWorld(uint32_t onlyPeer) {
     cops.push_back({c.id, c.x, c.z, c.angle, (uint8_t)(c.leaving ? 1 : 0),
                     (uint8_t)clampi(c.veh, 0, VEH_COUNT - 1)});
     if (cops.size() >= 20) break;
+  }
+  auto to255p = [](float v) -> uint8_t {
+    return (uint8_t)clampi((int)std::round(clampf(v, 0.0f, 1.0f) * 255.0f), 0, 255);
+  };
+  for (const Parked& p : s.parked) {
+    if (!std::isfinite(p.x) || !std::isfinite(p.z) || !std::isfinite(p.yaw)) continue;
+    if (anchorDist2(p.x, p.z) > NET_WORLD_RANGE * NET_WORLD_RANGE) continue;
+    parked.push_back({p.id, p.x, p.z, p.yaw, to255p(p.color.r), to255p(p.color.g),
+                      to255p(p.color.b), (uint8_t)clampi((int)std::round(p.hp), 0, 100),
+                      (uint8_t)clampi(p.veh, 0, VEH_COUNT - 1)});
+    if (parked.size() >= 64) break;
   }
 
   ByteWriter w;
@@ -1801,6 +2173,18 @@ void Game::sendWorld(uint32_t onlyPeer) {
     w.u8(c.leaving);
     w.u8(c.veh);
   }
+  w.u8((uint8_t)parked.size());
+  for (const ParkedEntry& p : parked) {
+    w.u32(p.id);
+    w.f32(p.x);
+    w.f32(p.z);
+    w.f32(p.yaw);
+    w.u8(p.veh);
+    w.u8(p.r);
+    w.u8(p.g);
+    w.u8(p.b);
+    w.u8(p.hp);
+  }
 
   if (onlyPeer != 0xFFFFFFFFu) net.sendTo(onlyPeer, w.data().data(), w.size());
   else net.broadcast(w.data().data(), w.size());
@@ -1814,9 +2198,12 @@ void Game::applyWorld(ByteReader& r) {
 
   if (!netWorldReady) {
     netWorldReady = true;
+    // The host owns the shared world. Drop the guest's local traffic, cops,
+    // bullets and parked spawn cars so only the host's copies remain.
     s.cars.clear();
     s.cops.clear();
     s.bullets.clear();
+    s.parked.clear();
     if (s.wanted > 0) {
       ByteWriter w;
       w.u8('c');
@@ -1835,6 +2222,14 @@ void Game::applyWorld(ByteReader& r) {
     uint8_t hp = r.u8(), veh = r.u8();
     if (!r.ok()) break;
     if (!std::isfinite(x) || !std::isfinite(z) || !std::isfinite(yaw)) continue;
+    // A snapshot prepared before we entered can still list the car we are
+    // driving. Do not mirror it as traffic or it would drive alongside us.
+    if (s.inCar && s.car.id == id) {
+      for (size_t k = s.cars.size(); k-- > 0;) {
+        if (s.cars[k].id == id) s.cars.erase(s.cars.begin() + (long)k);
+      }
+      continue;
+    }
     seenCars.push_back(id);
     size_t idx = s.cars.size();
     for (size_t k = 0; k < s.cars.size(); k++) {
@@ -1914,7 +2309,420 @@ void Game::applyWorld(ByteReader& r) {
     c.miss++;
     if (c.miss > 3) s.cops.erase(s.cops.begin() + (long)i);
   }
+
+  if (r.ok()) applyParkedSnapshot(r);
 }
+
+void Game::applyParkedSnapshot(ByteReader& r) {
+  if (!net.guest()) return;
+  std::vector<uint32_t> seen;
+  uint8_t count = r.u8();
+  for (int i = 0; i < (int)count; i++) {
+    uint32_t id = r.u32();
+    float x = r.f32(), z = r.f32(), yaw = r.f32();
+    uint8_t veh = r.u8();
+    uint8_t cr = r.u8(), cg = r.u8(), cb = r.u8();
+    uint8_t hp = r.u8();
+    if (!r.ok()) break;
+    if (!std::isfinite(x) || !std::isfinite(z) || !std::isfinite(yaw)) continue;
+    // Never keep a parked ghost of the car we are currently sitting in; a
+    // snapshot prepared just before we entered can still list it.
+    if (s.inCar && s.car.id == id) {
+      for (size_t k = s.parked.size(); k-- > 0;) {
+        if (s.parked[k].id == id) s.parked.erase(s.parked.begin() + (long)k);
+      }
+      continue;
+    }
+    seen.push_back(id);
+    Parked* pk = findParked(id);
+    if (!pk) {
+      Parked np;
+      np.id = id;
+      np.net = true;
+      s.parked.push_back(np);
+      pk = &s.parked.back();
+    }
+    pk->net = true;
+    pk->x = x;
+    pk->z = z;
+    pk->yaw = yaw;
+    pk->veh = clampi((int)veh, 0, VEH_COUNT - 1);
+    pk->color = {cr / 255.0f, cg / 255.0f, cb / 255.0f};
+    pk->hp = (float)hp;
+    pk->driver = NO_OCCUPANT;
+    pk->passenger = NO_OCCUPANT;
+    pk->miss = 0;
+  }
+  for (size_t i = s.parked.size(); i-- > 0;) {
+    Parked& pk = s.parked[i];
+    if (!pk.net) continue;
+    if (std::find(seen.begin(), seen.end(), pk.id) != seen.end()) continue;
+    pk.miss++;
+    if (pk.miss > 3) s.parked.erase(s.parked.begin() + (long)i);
+  }
+}
+
+void Game::broadcastOccupancy(uint32_t carId, uint32_t driver, uint32_t passenger, float x, float z,
+                              float yaw, int veh, Col color, float hp) {
+  if (!net.hosting()) return;
+  ByteWriter w;
+  w.u8('o');
+  w.u32(carId);
+  w.u32(driver);
+  w.u32(passenger);
+  w.f32(x);
+  w.f32(z);
+  w.f32(yaw);
+  w.u8((uint8_t)clampi(veh, 0, VEH_COUNT - 1));
+  w.color(color.r, color.g, color.b);
+  w.u8((uint8_t)clampi((int)std::round(hp), 0, 100));
+  net.broadcast(w.data().data(), w.size());
+}
+
+void Game::sendOccupancyTo(uint32_t peer, uint32_t carId, uint32_t driver, uint32_t passenger,
+                           float x, float z, float yaw, int veh, Col color, float hp) {
+  if (!net.hosting()) return;
+  ByteWriter w;
+  w.u8('o');
+  w.u32(carId);
+  w.u32(driver);
+  w.u32(passenger);
+  w.f32(x);
+  w.f32(z);
+  w.f32(yaw);
+  w.u8((uint8_t)clampi(veh, 0, VEH_COUNT - 1));
+  w.color(color.r, color.g, color.b);
+  w.u8((uint8_t)clampi((int)std::round(hp), 0, 100));
+  net.sendTo(peer, w.data().data(), w.size());
+}
+
+void Game::adoptVehicle(uint32_t carId, uint32_t driver, uint32_t passenger, float x, float z,
+                        float yaw, int veh, Col color, float hp) {
+  veh = clampi(veh, 0, VEH_COUNT - 1);
+  if (s.inCar && s.car.id == carId) {
+    // We already know this car: only update the seats so driving does not reset.
+    s.car.driver = driver;
+    s.car.passenger = passenger;
+    s.car.veh = veh;
+    s.car.color = color;
+    s.car.hp = clampf(hp, 1.0f, 100.0f);
+    if (driver != localOccId()) {
+      s.car.x = x;
+      s.car.z = z;
+      s.car.angle = yaw;
+      s.car.speed = 0.0f;
+      s.player.x = x;
+      s.player.z = z;
+    }
+    return;
+  }
+  PlayerCar C;
+  C.id = carId;
+  C.x = x;
+  C.z = z;
+  C.angle = yaw;
+  C.r = defFor(veh).r;
+  C.hp = clampf(hp, 1.0f, 100.0f);
+  C.color = color;
+  C.veh = veh;
+  enterVehicle(C, driver, passenger);
+}
+
+void Game::handleEnterRequest(uint32_t peer, ByteReader& r) {
+  if (!net.hosting()) return;
+  (void)r.u32();  // sender field, unused
+  uint32_t carId = r.u32();
+  uint8_t seat = r.u8();
+  if (!r.ok()) return;
+  RemotePlayer* who = findRemote(peer);
+
+  if (seat == 0) {
+    // A guest is taking a parked car (traffic jacks are also announced with 'j').
+    for (size_t i = 0; i < s.parked.size(); i++) {
+      Parked& pk = s.parked[i];
+      if (pk.id != carId) continue;
+      float x = pk.x, z = pk.z, yaw = pk.yaw, hp = pk.hp;
+      int veh = pk.veh;
+      Col col = pk.color;
+      s.parked.erase(s.parked.begin() + (long)i);
+      if (who) {
+        who->carId = carId;
+        who->seat = 0;
+        who->inCar = true;
+        who->passengerId = NO_OCCUPANT;
+      }
+      broadcastOccupancy(carId, peer, NO_OCCUPANT, x, z, yaw, veh, col, hp);
+      return;
+    }
+    // No parked record: the guest jacked a traffic car. Remember the driver and
+    // acknowledge the seat so other clients can drop their stale copy.
+    if (who) {
+      who->carId = carId;
+      who->seat = 0;
+      who->inCar = true;
+      who->passengerId = NO_OCCUPANT;
+      broadcastOccupancy(carId, peer, NO_OCCUPANT, who->x, who->z, who->carAngle, who->carType,
+                         who->hasCarColor ? who->carColor : who->color, 100.0f);
+    }
+    return;
+  }
+
+  // Seat 1: join the driver of this car.
+  if (s.car.id == carId && s.car.driver == localOccId()) {
+    if (s.car.passenger == NO_OCCUPANT) {
+      s.car.passenger = peer;
+      if (who) {
+        who->carId = carId;
+        who->seat = 1;
+        who->inCar = true;
+      }
+      broadcastOccupancy(carId, localOccId(), peer, s.car.x, s.car.z, s.car.angle, s.car.veh,
+                         s.car.color, s.car.hp);
+    } else {
+      // Tell the optimistic guest the seat is taken so it drops out of the car.
+      sendOccupancyTo(peer, carId, localOccId(), s.car.passenger, s.car.x, s.car.z, s.car.angle,
+                      s.car.veh, s.car.color, s.car.hp);
+    }
+    return;
+  }
+  for (RemotePlayer& d : remotes) {
+    if (d.id == peer || !d.inCar || d.seat != 0 || d.carId != carId) continue;
+    if (d.passengerId != NO_OCCUPANT) {
+      sendOccupancyTo(peer, carId, d.id, d.passengerId, d.x, d.z, d.carAngle, d.carType,
+                      d.hasCarColor ? d.carColor : d.color, 100.0f);
+      return;
+    }
+    d.passengerId = peer;
+    if (who) {
+      who->carId = carId;
+      who->seat = 1;
+      who->inCar = true;
+    }
+    broadcastOccupancy(carId, d.id, peer, d.x, d.z, d.carAngle, d.carType,
+                       d.hasCarColor ? d.carColor : d.color, 100.0f);
+    return;
+  }
+  for (Parked& pk : s.parked) {
+    if (pk.id != carId || pk.driver == NO_OCCUPANT) continue;
+    if (pk.passenger != NO_OCCUPANT) {
+      sendOccupancyTo(peer, carId, pk.driver, pk.passenger, pk.x, pk.z, pk.yaw, pk.veh,
+                      pk.color, pk.hp);
+      return;
+    }
+    pk.passenger = peer;
+    if (who) {
+      who->carId = carId;
+      who->seat = 1;
+      who->inCar = true;
+    }
+    broadcastOccupancy(carId, pk.driver, peer, pk.x, pk.z, pk.yaw, pk.veh, pk.color, pk.hp);
+    return;
+  }
+}
+
+void Game::handleExitRequest(uint32_t peer, ByteReader& r) {
+  if (!net.hosting()) return;
+  (void)r.u32();  // sender field, unused
+  uint32_t carId = r.u32();
+  uint8_t seat = r.u8();
+  if (!r.ok()) return;
+  RemotePlayer* who = findRemote(peer);
+
+  // The host itself was the passenger of the car this guest was driving.
+  if (s.car.id == carId && s.car.driver == peer) {
+    s.car.driver = localOccId();
+    s.car.passenger = NO_OCCUPANT;
+    if (who) {
+      who->carId = 0;
+      who->seat = 255;
+      who->inCar = false;
+      who->passengerId = NO_OCCUPANT;
+    }
+    broadcastOccupancy(carId, localOccId(), NO_OCCUPANT, s.car.x, s.car.z, s.car.angle, s.car.veh,
+                       s.car.color, s.car.hp);
+    flash("YOU ARE NOW DRIVING");
+    return;
+  }
+  // The host is driving and this guest was the passenger.
+  if (s.car.id == carId && seat == 1 && s.car.passenger == peer) {
+    s.car.passenger = NO_OCCUPANT;
+    if (who) {
+      who->carId = 0;
+      who->seat = 255;
+      who->inCar = false;
+    }
+    broadcastOccupancy(carId, localOccId(), NO_OCCUPANT, s.car.x, s.car.z, s.car.angle, s.car.veh,
+                       s.car.color, s.car.hp);
+    return;
+  }
+  if (!who) return;
+
+  if (seat == 0) {
+    // Promote the other seat, otherwise leave the car parked where it stopped.
+    RemotePlayer* pass = nullptr;
+    if (who->passengerId != NO_OCCUPANT) pass = findRemote(who->passengerId);
+    if (!pass) {
+      for (RemotePlayer& q : remotes) {
+        if (q.id == peer || !q.inCar || q.carId != carId || q.seat != 1) continue;
+        pass = &q;
+        break;
+      }
+    }
+    if (pass) {
+      pass->carId = carId;
+      pass->seat = 0;
+      pass->inCar = true;
+      pass->passengerId = NO_OCCUPANT;
+      broadcastOccupancy(carId, pass->id, NO_OCCUPANT, who->x, who->z, who->carAngle, who->carType,
+                         who->hasCarColor ? who->carColor : who->color, 100.0f);
+      flash("PASSENGER IS NOW DRIVING");
+    } else {
+      Col col = who->hasCarColor ? who->carColor : who->color;
+      parkCar(carId, who->x, who->z, who->carAngle, who->carType, col, 100.0f);
+      broadcastOccupancy(carId, NO_OCCUPANT, NO_OCCUPANT, who->x, who->z, who->carAngle,
+                         who->carType, col, 100.0f);
+    }
+    who->carId = 0;
+    who->seat = 255;
+    who->inCar = false;
+    who->passengerId = NO_OCCUPANT;
+    return;
+  }
+
+  // Passenger leaving: free the seat on whichever player drives that car.
+  if (who->carId == carId) {
+    who->carId = 0;
+    who->seat = 255;
+    who->inCar = false;
+  }
+  for (RemotePlayer& d : remotes) {
+    if (d.id == peer || d.carId != carId || d.seat != 0 || d.passengerId != peer) continue;
+    d.passengerId = NO_OCCUPANT;
+    broadcastOccupancy(carId, d.id, NO_OCCUPANT, d.x, d.z, d.carAngle, d.carType,
+                       d.hasCarColor ? d.carColor : d.color, 100.0f);
+    break;
+  }
+}
+
+void Game::handleOccupancy(ByteReader& r) {
+  if (!net.guest()) return;
+  uint32_t carId = r.u32();
+  uint32_t driver = r.u32();
+  uint32_t passenger = r.u32();
+  float x = r.f32(), z = r.f32(), yaw = r.f32();
+  uint8_t veh = r.u8();
+  float cr, cg, cb;
+  r.rgb(cr, cg, cb);
+  uint8_t hp = r.u8();
+  if (!r.ok()) return;
+  if (!std::isfinite(x) || !std::isfinite(z) || !std::isfinite(yaw)) return;
+  Col col{clampf(cr, 0.0f, 1.0f), clampf(cg, 0.0f, 1.0f), clampf(cb, 0.0f, 1.0f)};
+  veh = clampi((int)veh, 0, VEH_COUNT - 1);
+
+  const uint32_t me = localOccId();
+  const bool alreadyDriver = s.inCar && s.car.id == carId && s.car.driver == me;
+  const bool alreadyPassenger = s.inCar && s.car.id == carId && s.car.passenger == me;
+  if (driver == me || passenger == me) {
+    adoptVehicle(carId, driver, passenger, x, z, yaw, veh, col, (float)hp);
+    antiIgnore(1500);
+    // Only announce a seat we just took; a passenger joining or leaving must not
+    // make the driver think the handoff happened again.
+    if (driver == me && !alreadyDriver) flash("YOU ARE NOW DRIVING");
+    else if (passenger == me && !alreadyPassenger) flash("PASSENGER SEAT");
+  } else if (s.inCar && s.car.id == carId) {
+    // We were removed from this car (driver left, etc).
+    s.inCar = false;
+    s.car.id = 0;
+    s.car.driver = NO_OCCUPANT;
+    s.car.passenger = NO_OCCUPANT;
+    s.car.speed = 0.0f;
+    s.player.x = x + 3.2f;
+    s.player.z = z;
+    flash("REMOVED FROM VEHICLE");
+  }
+
+  if (driver == NO_OCCUPANT && passenger == NO_OCCUPANT) {
+    parkCar(carId, x, z, yaw, veh, col, (float)hp);
+    Parked* pk = findParked(carId);
+    if (pk) {
+      pk->net = true;
+      pk->driver = NO_OCCUPANT;
+      pk->passenger = NO_OCCUPANT;
+      pk->miss = 0;
+    }
+  } else {
+    // The car now has occupants; it is drawn from the occupants' state, so the
+    // mirrored parked copy must go or it would render twice.
+    for (size_t i = 0; i < s.parked.size(); i++) {
+      if (s.parked[i].id == carId) {
+        s.parked.erase(s.parked.begin() + (long)i);
+        break;
+      }
+    }
+  }
+
+  RemotePlayer* d = findRemote(driver);
+  if (d) {
+    d->carId = carId;
+    d->seat = 0;
+    d->inCar = true;
+    d->passengerId = passenger;
+  }
+  RemotePlayer* p = findRemote(passenger);
+  if (p) {
+    p->carId = carId;
+    p->seat = 1;
+    p->inCar = true;
+  }
+}
+
+void Game::handlePeerLeft(uint32_t peer) {
+  if (!net.hosting()) return;
+  if (s.car.id != 0 && s.car.driver == peer) {
+    // The host was riding with this driver. Take the wheel locally; do not fall
+    // through to the remote-record branch, which would park the car the host is
+    // now driving.
+    s.car.driver = localOccId();
+    s.car.passenger = NO_OCCUPANT;
+    broadcastOccupancy(s.car.id, localOccId(), NO_OCCUPANT, s.car.x, s.car.z, s.car.angle,
+                       s.car.veh, s.car.color, s.car.hp);
+    flash("YOU ARE NOW DRIVING");
+    return;
+  } else if (s.car.passenger == peer) {
+    s.car.passenger = NO_OCCUPANT;
+    broadcastOccupancy(s.car.id, s.car.driver, NO_OCCUPANT, s.car.x, s.car.z, s.car.angle,
+                       s.car.veh, s.car.color, s.car.hp);
+    return;
+  }
+
+  RemotePlayer* who = findRemote(peer);
+  if (!who || who->carId == 0) return;
+  if (who->seat == 0) {
+    RemotePlayer* pass = who->passengerId != NO_OCCUPANT ? findRemote(who->passengerId) : nullptr;
+    if (pass) {
+      pass->carId = who->carId;
+      pass->seat = 0;
+      pass->inCar = true;
+      pass->passengerId = NO_OCCUPANT;
+      broadcastOccupancy(who->carId, pass->id, NO_OCCUPANT, who->x, who->z, who->carAngle,
+                         who->carType, who->hasCarColor ? who->carColor : who->color, 100.0f);
+    } else {
+      Col col = who->hasCarColor ? who->carColor : who->color;
+      parkCar(who->carId, who->x, who->z, who->carAngle, who->carType, col, 100.0f);
+      broadcastOccupancy(who->carId, NO_OCCUPANT, NO_OCCUPANT, who->x, who->z, who->carAngle,
+                         who->carType, col, 100.0f);
+    }
+  } else if (who->seat == 1) {
+    for (RemotePlayer& d : remotes) {
+      if (d.id == peer || d.carId != who->carId || d.seat != 0) continue;
+      d.passengerId = NO_OCCUPANT;
+      broadcastOccupancy(who->carId, d.id, NO_OCCUPANT, d.x, d.z, d.carAngle, d.carType,
+                         d.hasCarColor ? d.carColor : d.color, 100.0f);
+      break;
+    }
+  }
+}
+
 
 void Game::applyGuestWorldTick(float dt) {
   if (!net.guest()) return;
@@ -1983,6 +2791,9 @@ void Game::netExitWorld() {
   }
   for (size_t i = s.cops.size(); i-- > 0;) {
     if (s.cops[i].net) s.cops.erase(s.cops.begin() + (long)i);
+  }
+  for (size_t i = s.parked.size(); i-- > 0;) {
+    if (s.parked[i].net) s.parked.erase(s.parked.begin() + (long)i);
   }
   s.bullets.clear();
 }
@@ -2070,6 +2881,8 @@ void Game::handleNetEvent(const NetEvent& e) {
     }
   } else if (e.kind == NetEvent::Disconnected) {
     if (net.hosting()) netPendingAge.erase(e.peer);
+    // Hand the car over (or park it) before the player record disappears.
+    if (net.hosting()) handlePeerLeft(e.peer);
     for (size_t i = remotes.size(); i-- > 0;) {
       if (remotes[i].id == e.peer) remotes.erase(remotes.begin() + (long)i);
     }
@@ -2167,6 +2980,9 @@ void Game::handleNetMessage(uint32_t peer, const std::vector<uint8_t>& packet) {
     float ccr, ccg, ccb;
     r.rgb(ccr, ccg, ccb);
     uint8_t hp = r.u8(), wanted = r.u8(), bustedFlag = r.u8();
+    uint32_t carId = r.u32();
+    uint8_t seat = r.u8();
+    uint32_t passengerId = r.u32();
     if (!r.ok()) return;
 
     uint32_t from = net.hosting() ? peer : wireFrom;
@@ -2190,7 +3006,18 @@ void Game::handleNetMessage(uint32_t peer, const std::vector<uint8_t>& packet) {
     rp->tz = z;
     rp->tAngle = a;
     rp->tCarAngle = carAngle;
-    rp->inCar = inCar != 0;
+    bool wasDrivingSameCar = (rp->seat == 0 && rp->carId == carId);
+    rp->inCar = inCar != 0 && seat != 255;
+    rp->carId = carId;
+    rp->seat = inCar != 0 ? seat : 255;
+    if (rp->seat == 0) {
+      // Guests trust the driver's replicated passenger id; the host keeps its
+      // own authoritative copy and ignores this field.
+      if (net.guest()) rp->passengerId = passengerId;
+      else if (!wasDrivingSameCar) rp->passengerId = NO_OCCUPANT;
+    } else if (net.guest()) {
+      rp->passengerId = NO_OCCUPANT;
+    }
     rp->carType = clampi((int)carType, 0, VEH_COUNT - 1);
     rp->carColor = {clampf(ccr, 0.0f, 1.0f), clampf(ccg, 0.0f, 1.0f), clampf(ccb, 0.0f, 1.0f)};
     rp->hasCarColor = true;
@@ -2263,6 +3090,10 @@ void Game::handleNetMessage(uint32_t peer, const std::vector<uint8_t>& packet) {
       float x, z, yaw;
       trafficPos(s.cars[i], x, z, yaw);
       if (rp && dist2f(x, z, rp->x, rp->z) > 12.0f * 12.0f) break;
+      // Keep the traffic car as an unoccupied parked entry so the guest's
+      // follow-up 'e' can adopt the same id, colour, type and damage.
+      Traffic& tc = s.cars[i];
+      parkCar(tc.id, x, z, yaw, tc.veh, tc.color, tc.hp);
       s.cars.erase(s.cars.begin() + (long)i);
       break;
     }
@@ -2281,6 +3112,21 @@ void Game::handleNetMessage(uint32_t peer, const std::vector<uint8_t>& packet) {
         break;
       }
     }
+    return;
+  }
+
+  if (type == 'e') {
+    handleEnterRequest(peer, r);
+    return;
+  }
+
+  if (type == 'x') {
+    handleExitRequest(peer, r);
+    return;
+  }
+
+  if (type == 'o') {
+    handleOccupancy(r);
     return;
   }
 
@@ -2916,16 +3762,23 @@ void Game::buildBoxes(std::vector<VisBox>& out) const {
   }
   for (const RemotePlayer& rc : remotes) {
     if (rc.busted) continue;
-    if (rc.inCar) buildCarBoxes(out, rc.x, rc.z, rc.carAngle, rc.hasCarColor ? rc.carColor : rc.color,
-                                false, 0.0f, 0.0f, 0.0f, rc.carType);
-    else stickBoxes(rc.x, rc.z, rc.angle, rc.color, {0.85f, 0.66f, 0.5f}, 0.0f, 0.0f);
+    if (rc.inCar && rc.seat == 0) {
+      buildCarBoxes(out, rc.x, rc.z, rc.carAngle, rc.hasCarColor ? rc.carColor : rc.color,
+                    false, 0.0f, 0.0f, 0.0f, rc.carType);
+    } else if (!rc.inCar) {
+      stickBoxes(rc.x, rc.z, rc.angle, rc.color, {0.85f, 0.66f, 0.5f}, 0.0f, 0.0f);
+    }
+    // A passenger is inside the driver's car, so there is no separate body.
   }
 
   if (cam.firstPerson) {
     // First person: you do not see your own car or body.
   } else if (s.inCar) {
-    buildCarBoxes(out, s.car.x, s.car.z, s.car.angle, s.car.color, false, 0.0f, s.car.hp,
-                  s.car.steer, s.car.veh, s.car.bodyPitch, s.car.bodyRoll, s.car.wheelSpin);
+    // Only the driver draws the car; the passenger sees the driver's copy.
+    if (inCarAsDriver()) {
+      buildCarBoxes(out, s.car.x, s.car.z, s.car.angle, s.car.color, false, 0.0f, s.car.hp,
+                    s.car.steer, s.car.veh, s.car.bodyPitch, s.car.bodyRoll, s.car.wheelSpin);
+    }
   } else {
     stickBoxes(s.player.x, s.player.z, s.player.angle, {0.96f, 0.96f, 0.96f},
                {0.85f, 0.66f, 0.5f}, s.player.walk, s.player.jumpY);

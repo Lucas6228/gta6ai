@@ -1,0 +1,59 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.gta6ai.nativegame'
+    compileSdk 34
+    ndkVersion '26.1.10909125'
+
+    defaultConfig {
+        applicationId 'com.gta6ai.nativegame'
+        minSdk 24
+        targetSdk 34
+        versionCode 140000
+        versionName '1.4.0'
+
+        // NativeActivity finds the game in libmain.so, built by CMake below.
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+        externalNativeBuild {
+            cmake {
+                // WebRTC is desktop-only in v1.4.0, so the Android build is
+                // single-player and does not need libdatachannel/OpenSSL.
+                arguments '-DANDROID_STL=c++_static'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    buildFeatures {
+        // NativeActivity app: there is no Java/Kotlin code to package.
+        buildConfig false
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Debug signing keeps the release APK directly sideloadable.
+            // Replace this with your own release keystore for store builds.
+            signingConfig signingConfigs.debug
+            ndk {
+                debugSymbolLevel 'none'
+            }
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+}

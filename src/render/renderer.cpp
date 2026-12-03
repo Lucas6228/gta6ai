@@ -13,6 +13,49 @@ constexpr float LIGHT_X = 0.43f;
 constexpr float LIGHT_Y = 0.80f;
 constexpr float LIGHT_Z = 0.42f;
 
+// The desktop renderer uses GLSL 330. Android and any OpenGL ES target get
+// the ES 2.0 equivalent (GLSL ES 100) so the same fog/window shader compiles.
+#if defined(PLATFORM_ANDROID) || defined(GRAPHICS_API_OPENGL_ES2)
+const char* VERTEX_SHADER =
+    "#version 100\n"
+    "attribute vec3 vertexPosition;\n"
+    "attribute vec2 vertexTexCoord;\n"
+    "attribute vec4 vertexColor;\n"
+    "uniform mat4 mvp;\n"
+    "varying mediump vec4 fragColor;\n"
+    "varying mediump vec2 fragUV;\n"
+    "varying mediump vec3 fragWorld;\n"
+    "void main() {\n"
+    "  fragWorld = vertexPosition;\n"
+    "  fragUV = vertexTexCoord;\n"
+    "  fragColor = vertexColor;\n"
+    "  gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
+    "}\n";
+
+const char* FRAGMENT_SHADER =
+    "#version 100\n"
+    "precision mediump float;\n"
+    "varying mediump vec4 fragColor;\n"
+    "varying mediump vec2 fragUV;\n"
+    "varying mediump vec3 fragWorld;\n"
+    "uniform vec3 fogColor;\n"
+    "uniform vec2 fogRange;\n"
+    "uniform vec3 eyePos;\n"
+    "void main() {\n"
+    "  vec3 c = fragColor.rgb;\n"
+    "  if (fragUV.x > 0.5) {\n"
+    "    float h = fragWorld.y;\n"
+    "    float band = fract(h * 0.33);\n"
+    "    float col = fract((fragWorld.x * 0.78 + fragWorld.z * 0.62) * 0.62);\n"
+    "    float win = step(0.18, band) * step(band, 0.62) * step(0.22, col) * step(col, 0.78);\n"
+    "    vec3 lit = vec3(0.30, 0.38, 0.47) * (0.65 + 0.35 * sin(h * 0.35));\n"
+    "    c = mix(c, lit, win * 0.55);\n"
+    "  }\n"
+    "  float d = length(fragWorld - eyePos);\n"
+    "  float f = clamp((d - fogRange.x) / (fogRange.y - fogRange.x), 0.0, 1.0);\n"
+    "  gl_FragColor = vec4(mix(c, fogColor, f), 1.0);\n"
+    "}\n";
+#else
 const char* VERTEX_SHADER =
     "#version 330\n"
     "in vec3 vertexPosition;\n"
@@ -53,6 +96,7 @@ const char* FRAGMENT_SHADER =
     "  float f = clamp((d - fogRange.x) / (fogRange.y - fogRange.x), 0.0, 1.0);\n"
     "  finalColor = vec4(mix(c, fogColor, f), 1.0);\n"
     "}\n";
+#endif
 
 struct VtxFace {
   float a[3];
