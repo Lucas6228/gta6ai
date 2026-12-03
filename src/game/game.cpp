@@ -571,6 +571,7 @@ float Game::collideCarWithObstacle(float ox, float oz, float orad, float ovx, fl
         s.player.hp -= dmg;
         C.hp = std::max(0.0f, C.hp - dmg * 1.15f);
         addParts(C.x, 1.0f, C.z, 1.0f, 0.78f, 0.32f, 8, 12.0f, 0.45f);
+        bikeCalm = 1.5f;
         flash("CRASH  -" + std::to_string((int)std::round(dmg)));
         if (C.hp <= 0.0f) {
           explodeCar(C.x, C.z);
@@ -612,6 +613,7 @@ bool Game::collideFootWithObstacle(float ox, float oz, float orad, float carVx, 
       float dmg = std::min(20.0f, closing * 0.6f);
       P.hp -= dmg;
       addParts(P.x, 1.0f, P.z, 0.85f, 0.2f, 0.16f, 7, 9.0f, 0.45f);
+      bikeCalm = 1.5f;
       flash("HIT BY CAR  -" + std::to_string((int)std::round(dmg)));
       if (P.hp <= 0.0f) {
         P.hp = 0.0f;
@@ -666,13 +668,16 @@ void Game::updatePlayer(float dt) {
     C.speed = clampf(C.speed, -vRev, vMax);
 
     // How hard the tyres can grip right now. The handbrake cuts it.
+    bikeCalm = std::max(0.0f, bikeCalm - dt);
     const float tyreGrip = (def.bike ? BIKE_GRIP : CAR_GRIP) * (handbrake ? HANDBRAKE_GRIP : 1.0f);
     if (std::abs(C.speed) > 0.3f) {
       float sgn = C.speed > 0 ? 1.0f : -1.0f;
       float grip = clampf(std::abs(C.speed) / 6.0f, 0.0f, 1.0f);
       float rate = STEER_EASE * vSteer * grip * (1.0f - clampf(std::abs(C.speed) / vSteerFall, 0.0f, 0.42f));
       if (handbrake) rate *= 1.5f;
-      if (bikeWipeout(def.bike, C.speed, vMax, steer, rate) && s.busted <= 0.0f) {
+      wipeLock = (std::abs(steer) >= 0.95f && std::abs(C.speed) >= 0.9f * vMax) ? wipeLock + dt : 0.0f;
+      if (bikeWipeout(def.bike, C.speed, vMax, steer, rate) && wipeLock > 0.4f && bikeCalm <= 0.0f &&
+          s.busted <= 0.0f) {
         wasted();
         if (s.busted > 0.0f) s.bustedText = "WIPED OUT";
       }
@@ -688,8 +693,15 @@ void Game::updatePlayer(float dt) {
     float aLat = C.speed * ((C.angle - C.prevAngle) / safeDt);
     C.prevSpeed = C.speed;
     C.prevAngle = C.angle;
-    float targetPitch = clampf(-aLong * SUSP_PITCH_PER_ACCEL, -0.10f, 0.10f);
-    float targetRoll = clampf(-aLat * SUSP_ROLL_PER_ACCEL, -0.10f, 0.10f);
+    // The ground under the car tilts it too, so it sits on a slope instead of floating.
+    float sfx = std::sin(C.angle), sfz = std::cos(C.angle);
+    float srx = std::cos(C.angle), srz = -std::sin(C.angle);
+    float slopeFwd = (World::groundHeight(C.x + sfx * 2.0f, C.z + sfz * 2.0f) -
+                      World::groundHeight(C.x - sfx * 2.0f, C.z - sfz * 2.0f)) / 4.0f;
+    float slopeSide = (World::groundHeight(C.x + srx, C.z + srz) -
+                       World::groundHeight(C.x - srx, C.z - srz)) / 2.0f;
+    float targetPitch = clampf(-aLong * SUSP_PITCH_PER_ACCEL - std::atan(slopeFwd), -0.25f, 0.25f);
+    float targetRoll = clampf(-aLat * SUSP_ROLL_PER_ACCEL + std::atan(slopeSide), -0.25f, 0.25f);
     stepSpring(C.bodyPitch, C.pitchVel, targetPitch, dt, SUSP_K, SUSP_C);
     stepSpring(C.bodyRoll, C.rollVel, targetRoll, dt, SUSP_K, SUSP_C);
     C.lat = stepLateral(C.lat, C.speed, steer, handbrake, tyreGrip, dt);
@@ -705,6 +717,7 @@ void Game::updatePlayer(float dt) {
     else crashed = true;
 
     if (crashed) {
+      bikeCalm = 1.5f;
       float pw = std::abs(C.speed);
       if (pw > 12.0f) {
         addParts(C.x, 0.9f, C.z, 0.75f, 0.75f, 0.75f, 6, 9.0f, 0.45f);
@@ -2761,7 +2774,7 @@ void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, 
   add(x, bodyB, z, w, h, len, col, yaw);
   add(x, bodyTop, z, cw, ch, cl, {0.09f, 0.11f, 0.14f}, yaw);
   // Painted roof panel over the glass cabin. It sits 3 cm above the cabin top.
-  add(x, bodyTop + ch, z, cw * 0.90f, 0.03f, cl * 0.92f, col, yaw);
+  add(x, bodyTop + ch - 0.02f, z, cw * 0.90f, 0.05f, cl * 0.92f, col, yaw);
 
   float hx = x + fx * (len * 0.5f + 0.03f), hz = z + fz * (len * 0.5f + 0.03f);
   add(hx + rx * 0.62f, 0.78f, hz + rz * 0.62f, 0.4f, 0.24f, 0.12f, {1.0f, 0.95f, 0.68f}, yaw);

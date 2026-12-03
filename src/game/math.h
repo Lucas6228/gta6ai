@@ -46,8 +46,8 @@ inline void stepSpring(float& x, float& v, float target, float dt, float k, floa
 }
 
 // Tyre grip, in m/s^2 of sideways force. The handbrake cuts it so the rear can slide.
-constexpr float CAR_GRIP = 9.5f;
-constexpr float BIKE_GRIP = 8.0f;
+constexpr float CAR_GRIP = 22.0f;
+constexpr float BIKE_GRIP = 18.0f;
 constexpr float HANDBRAKE_GRIP = 0.55f;
 
 // Tyres have a limited sideways grip. A turn that needs more than that is cut back.

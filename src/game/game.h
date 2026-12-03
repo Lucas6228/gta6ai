@@ -295,6 +295,8 @@ class Game {
   float moveX = 0.0f, moveZ = 0.0f;
   bool sprintHeld = false, shootHeld = false, handbrakeHeld = false;
   bool jumpRequested = false;
+  float bikeCalm = 0.0f;  // seconds since the last crash: no wipeout while this runs
+  float wipeLock = 0.0f;  // seconds of full-lock, near-top-speed turning
   void requestJump() { jumpRequested = true; }
   void toggleFirstPerson();
   // Seats in a vehicle type: two-seaters carry 2, vans carry 4.

@@ -36,24 +36,46 @@ inline void pushBox(std::vector<VisBox>& out, float x, float y, float z, float w
   out.push_back(b);
 }
 
-// One 4 m sand tile. Its top surface lies on the beach slope, tilted toward the
-// nearest edge (roll for the east and west edges, pitch for the north and south).
-inline void pushBeachTile(std::vector<VisBox>& out, float x, float z) {
+// One sand plane along an edge of the map, for the strip lo..hi (in z for the east
+// and west edges, in x for the north and south). The plane runs from the sea up to
+// the flat land at the inner edge of the beach, so each chunk's strips meet end to
+// end and the beach is one continuous slope.
+inline void pushBeachStrip(std::vector<VisBox>& out, bool eastWest, float sign, float lo, float hi) {
+  const float ang = std::atan(BEACH_SLOPE);
+  // A tilted box covers less ground across the slope than its length, so it is
+  // stretched along the slope until its footprint is exactly the beach width.
+  const float across = BEACH_W / std::cos(ang);
+  const float mid = MAP_HALF_SIZE - BEACH_W * 0.5f;
+  VisBox b;
+  b.color = COL_SAND;
+  if (eastWest) {
+    float cxp = sign * mid, cz = (lo + hi) * 0.5f;
+    b.center = {cxp, World::groundHeight(cxp, cz) - 0.25f, cz};
+    b.dims = {across, 0.5f, hi - lo};
+    b.roll = sign > 0.0f ? -ang : ang;
+  } else {
+    float cx = (lo + hi) * 0.5f, czp = sign * mid;
+    b.center = {cx, World::groundHeight(cx, czp) - 0.25f, czp};
+    b.dims = {hi - lo, 0.5f, across};
+    b.pitch = sign > 0.0f ? ang : -ang;
+  }
+  out.push_back(b);
+}
+
+// One small sand tile for a corner of the map, where the strips do not reach.
+inline void pushBeachTile(std::vector<VisBox>& out, float x, float z, float size) {
   VisBox b;
   b.center = {x, World::groundHeight(x, z) - 0.25f, z};
-  b.dims = {BEACH_TILE, 0.5f, BEACH_TILE};
+  b.dims = {size, 0.5f, size};
   b.color = COL_SAND;
   const float ang = std::atan(BEACH_SLOPE);
-  // A tilted tile covers less ground across the slope than its length, so it is
-  // stretched along the slope until it spans exactly its grid spacing. Neighbours
-  // then meet edge to edge: no seams, and no overlapping faces to z-fight.
-  const float slopeLen = BEACH_TILE / std::cos(ang);
+  const float slopeLen = size / std::cos(ang);
   float ex = MAP_HALF_SIZE - std::abs(x), ez = MAP_HALF_SIZE - std::abs(z);
   if (ex < ez) {
     b.roll = x > 0.0f ? -ang : ang;
     b.dims.x = slopeLen;
   } else {
-    b.pitch = z > 0.0f ? -ang : ang;
+    b.pitch = z > 0.0f ? ang : -ang;
     b.dims.z = slopeLen;
   }
   out.push_back(b);
@@ -107,12 +129,32 @@ std::unique_ptr<Chunk> World::generateChunk(int cx, int cz) const {
   const bool partial = edgeDist(baseX + CHUNK / 2, baseZ + CHUNK / 2) < BEACH_W + CHUNK * 0.8f;
   if (!partial) pushBox(arr, baseX + CHUNK / 2, -1.0f, baseZ + CHUNK / 2, CHUNK, 1.0f, CHUNK, COL_ROAD);
   if (partial) {
-    int n = (int)(CHUNK / BEACH_TILE);
+    const float inner = MAP_HALF_SIZE - BEACH_W;
+    // Strips run along each edge and stop short of the corners.
+    if (baseX + CHUNK > inner) {
+      float lo = std::max(baseZ, -inner), hi = std::min(baseZ + CHUNK, inner);
+      if (hi > lo) pushBeachStrip(arr, true, 1.0f, lo, hi);
+    }
+    if (baseX < -inner) {
+      float lo = std::max(baseZ, -inner), hi = std::min(baseZ + CHUNK, inner);
+      if (hi > lo) pushBeachStrip(arr, true, -1.0f, lo, hi);
+    }
+    if (baseZ + CHUNK > inner) {
+      float lo = std::max(baseX, -inner), hi = std::min(baseX + CHUNK, inner);
+      if (hi > lo) pushBeachStrip(arr, false, 1.0f, lo, hi);
+    }
+    if (baseZ < -inner) {
+      float lo = std::max(baseX, -inner), hi = std::min(baseX + CHUNK, inner);
+      if (hi > lo) pushBeachStrip(arr, false, -1.0f, lo, hi);
+    }
+    // The four corner squares get 16 m tiles.
+    const float ct = 16.0f;
+    int n = (int)(CHUNK / ct);
     for (int i = 0; i < n; i++) {
       for (int j = 0; j < n; j++) {
-        float tx = baseX + (i + 0.5f) * BEACH_TILE;
-        float tz = baseZ + (j + 0.5f) * BEACH_TILE;
-        if (edgeDist(tx, tz) < BEACH_W) pushBeachTile(arr, tx, tz);
+        float tx = baseX + (i + 0.5f) * ct;
+        float tz = baseZ + (j + 0.5f) * ct;
+        if (std::abs(tx) > inner && std::abs(tz) > inner) pushBeachTile(arr, tx, tz, ct);
       }
     }
   }
