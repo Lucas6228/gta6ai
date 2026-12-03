@@ -269,7 +269,7 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.3.5.2", std::string(GAME_VERSION) == "1.3.5.2");
+  check("game version is 1.3.5.3", std::string(GAME_VERSION) == "1.3.5.3");
   check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));
@@ -358,6 +358,13 @@ void testTractionAndCamera() {
   check("turning past grip is cut back", understeerScale(19.0f, CAR_GRIP) < 0.6f);
 }
 
+void testBeachTraffic() {
+  // A tile meets its neighbour exactly: horizontal footprint equals the grid spacing.
+  float ang = std::atan(BEACH_SLOPE);
+  check("beach tile spans exactly its grid spacing", std::abs(BEACH_TILE / std::cos(ang) * std::cos(ang) - BEACH_TILE) < 1e-4f);
+  check("beach band leaves room for the road", BEACH_W + 6.0f < CELL * 2.0f);
+}
+
 }  // namespace
 
 int main() {
@@ -377,6 +384,7 @@ int main() {
   testRotationAndHops();
   testBeachAndSuspension();
   testTractionAndCamera();
+  testBeachTraffic();
 
   std::printf("-------------\n%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

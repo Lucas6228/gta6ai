@@ -850,13 +850,13 @@ void Game::spawnPointNear(float minD, float maxD, float& outX, float& outZ) {
     float a = randf(0.0f, TAU), d = randf(minD, maxD);
     float x = px + std::cos(a) * d;
     float z = pz + std::sin(a) * d;
-    if (World::inMap(x, z) && !world.hitsBuilding(x, z, 1.2f)) {
+    if (World::inMap(x, z) && World::edgeDist(x, z) >= BEACH_W + 2.0f && !world.hitsBuilding(x, z, 1.2f)) {
       outX = x;
       outZ = z;
       return;
     }
   }
-  const float edge = MAP_HALF_SIZE - 12.0f;
+  const float edge = MAP_HALF_SIZE - BEACH_W - 12.0f;
   outX = clampf(px + randf(-40.0f, 40.0f), -edge, edge);
   outZ = clampf(pz + randf(-40.0f, 40.0f), -edge, edge);
 }
@@ -924,7 +924,10 @@ void Game::updateTraffic(float dt) {
     }
     float x, z, yaw;
     trafficPos(c, x, z, yaw);
-    if (anchorDist2(x, z) > 470.0f * 470.0f || !World::inMap(x, z)) s.cars.erase(s.cars.begin() + (long)n);
+    if (anchorDist2(x, z) > 470.0f * 470.0f || !World::inMap(x, z) ||
+        World::edgeDist(x, z) < BEACH_W + 4.0f) {
+      s.cars.erase(s.cars.begin() + (long)n);
+    }
   }
 
   int target = 26;
@@ -937,7 +940,7 @@ void Game::updateTraffic(float dt) {
     makeTrafficCar(c, a.x, a.z);
     float x, z, yaw;
     trafficPos(c, x, z, yaw);
-    if (!World::inMap(x, z)) continue;
+    if (!World::inMap(x, z) || World::edgeDist(x, z) < BEACH_W + 6.0f) continue;
     s.cars.push_back(c);
   }
 }
