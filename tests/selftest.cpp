@@ -269,7 +269,7 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.3.5.4", std::string(GAME_VERSION) == "1.3.5.4");
+  check("game version is 1.3.5.5", std::string(GAME_VERSION) == "1.3.5.5");
   check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));
@@ -365,6 +365,18 @@ void testBeachTraffic() {
   check("beach band leaves room for the road", BEACH_W + 6.0f < CELL * 2.0f);
 }
 
+void testSeatsAndFirstPerson() {
+  Game g;
+  check("van seats four", g.seatCount(vehicleIndex("van")) == 4);
+  check("sport car seats two", g.seatCount(vehicleIndex("sport")) == 2);
+  check("bike seats two", g.seatCount(vehicleIndex("bike")) == 2);
+  check("first person starts off", !g.cam.firstPerson);
+  g.toggleFirstPerson();
+  check("first person turns on", g.cam.firstPerson);
+  g.toggleFirstPerson();
+  check("first person turns off", !g.cam.firstPerson);
+}
+
 }  // namespace
 
 int main() {
@@ -384,6 +396,7 @@ int main() {
   testRotationAndHops();
   testBeachAndSuspension();
   testTractionAndCamera();
+  testSeatsAndFirstPerson();
   testBeachTraffic();
 
   std::printf("-------------\n%d checks, %d failure(s)\n", g_checks, g_failures);

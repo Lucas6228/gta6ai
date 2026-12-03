@@ -289,6 +289,7 @@ int runGame(int argc, char** argv) {
       if (st.field == 0 && !st.chatOpen) {
         if (IsKeyPressed(KEY_E)) game.toggleCar();
         if (IsKeyPressed(KEY_R)) game.cycleRadio();
+        if (IsKeyPressed(KEY_V)) game.toggleFirstPerson();
       }
       float wheel = GetMouseWheelMove();
       if (wheel != 0.0f) game.cam.dist = clampf(game.cam.dist - wheel * 1.6f, 6.0f, 48.0f);

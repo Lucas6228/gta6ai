@@ -44,6 +44,7 @@ struct Cam {
   float dist = 22.0f;
   float aspect = 16.0f / 9.0f;
   float lookIdle = 0.0f;
+  bool firstPerson = false;  // experimental: camera at eye height
   Vec3 eye;
   Vec3 fwd;
   Vec3 right;
@@ -295,6 +296,9 @@ class Game {
   bool sprintHeld = false, shootHeld = false, handbrakeHeld = false;
   bool jumpRequested = false;
   void requestJump() { jumpRequested = true; }
+  void toggleFirstPerson();
+  // Seats in a vehicle type: two-seaters carry 2, vans carry 4.
+  int seatCount(int veh) const;
 
   struct NetSend {
     float sendAccum = 0.0f;

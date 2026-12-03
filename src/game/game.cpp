@@ -206,6 +206,19 @@ void Game::addLook(float dx, float dy) {
   cam.lookIdle = 0.0f;
 }
 
+int Game::seatCount(int veh) const {
+  const std::string id = defFor(veh).id;
+  if (id == "van") return 4;
+  if (id == "coupe" || id == "sport" || id == "super" || id == "blackbird" ||
+      id == "bike" || id == "dirtbike" || id == "police_bike") return 2;
+  return 4;
+}
+
+void Game::toggleFirstPerson() {
+  cam.firstPerson = !cam.firstPerson;
+  cam.lookIdle = 0.0f;
+}
+
 void Game::updateCamera(float dt) {
   const Player& P = s.player;
   float px = s.inCar ? s.car.x : P.x;
@@ -218,6 +231,19 @@ void Game::updateCamera(float dt) {
   if (cam.lookIdle > (s.inCar ? 1.5f : 0.6f)) {
     float rateK = s.inCar ? 2.2f : 3.2f;
     cam.yaw = angNorm(cam.yaw + angNorm(followAngle - cam.yaw) * (1.0f - std::exp(-rateK * dt)));
+  }
+
+  if (cam.firstPerson) {
+    // Eye height: about 1.6 m on foot (plus any hop), about 1.15 m in a car.
+    float ffx = std::sin(cam.yaw), ffz = std::cos(cam.yaw);
+    float fcp = std::cos(cam.pitch), fsp = std::sin(cam.pitch);
+    float gy = World::groundHeight(px, pz);
+    float eyeH = s.inCar ? 1.15f : 1.6f + P.jumpY;
+    cam.eye = {px + ffx * 0.15f, gy + eyeH, pz + ffz * 0.15f};
+    cam.fwd = {ffx * fcp, -fsp, ffz * fcp};
+    cam.right = {-cam.fwd.z, 0.0f, cam.fwd.x};
+    cam.up = {-cam.fwd.x * cam.fwd.y, 1.0f - cam.fwd.y * cam.fwd.y, -cam.fwd.z * cam.fwd.y};
+    return;
   }
 
   float fx = std::sin(cam.yaw), fz = std::cos(cam.yaw);
@@ -2863,7 +2889,9 @@ void Game::buildBoxes(std::vector<VisBox>& out) const {
     else stickBoxes(rc.x, rc.z, rc.angle, rc.color, {0.85f, 0.66f, 0.5f}, 0.0f, 0.0f);
   }
 
-  if (s.inCar) {
+  if (cam.firstPerson) {
+    // First person: you do not see your own car or body.
+  } else if (s.inCar) {
     buildCarBoxes(out, s.car.x, s.car.z, s.car.angle, s.car.color, false, 0.0f, s.car.hp,
                   s.car.steer, s.car.veh, s.car.bodyPitch, s.car.bodyRoll, s.car.wheelSpin);
   } else {
