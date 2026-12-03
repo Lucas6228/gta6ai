@@ -190,7 +190,7 @@ void Game::setAspect(float aspect) {
 void Game::addLook(float dx, float dy) {
   if (!std::isfinite(dx) || !std::isfinite(dy)) return;
   cam.yaw = angNorm(cam.yaw - dx * 0.0032f);
-  cam.pitch = clampf(cam.pitch + dy * 0.0022f, 0.16f, 1.08f);
+  cam.pitch = clampf(cam.pitch + dy * 0.0022f, 0.05f, 1.35f);
   cam.lookIdle = 0.0f;
 }
 
@@ -200,8 +200,12 @@ void Game::updateCamera(float dt) {
   float pz = s.inCar ? s.car.z : P.z;
 
   cam.lookIdle += dt;
-  if (s.inCar && cam.lookIdle > 1.5f) {
-    cam.yaw = angNorm(cam.yaw + angNorm(s.car.angle - cam.yaw) * (1.0f - std::exp(-2.2f * dt)));
+  // The camera swings round behind the car, or the player on foot, unless you are
+  // turning it yourself. On foot it swings sooner and faster.
+  const float followAngle = s.inCar ? s.car.angle : P.angle;
+  if (cam.lookIdle > (s.inCar ? 1.5f : 0.6f)) {
+    float rateK = s.inCar ? 2.2f : 3.2f;
+    cam.yaw = angNorm(cam.yaw + angNorm(followAngle - cam.yaw) * (1.0f - std::exp(-rateK * dt)));
   }
 
   float fx = std::sin(cam.yaw), fz = std::cos(cam.yaw);
@@ -623,6 +627,8 @@ void Game::updatePlayer(float dt) {
     if (handbrake) C.speed *= std::exp(-3.4f * dt);
     C.speed = clampf(C.speed, -vRev, vMax);
 
+    // How hard the tyres can grip right now. The handbrake cuts it.
+    const float tyreGrip = (def.bike ? BIKE_GRIP : CAR_GRIP) * (handbrake ? HANDBRAKE_GRIP : 1.0f);
     if (std::abs(C.speed) > 0.3f) {
       float sgn = C.speed > 0 ? 1.0f : -1.0f;
       float grip = clampf(std::abs(C.speed) / 6.0f, 0.0f, 1.0f);
@@ -632,6 +638,8 @@ void Game::updatePlayer(float dt) {
         wasted();
         if (s.busted > 0.0f) s.bustedText = "WIPED OUT";
       }
+      // Past the tyres' grip the car turns less than the wheel asks for.
+      rate *= understeerScale(std::abs(C.speed * steer * rate), tyreGrip);
       C.angle -= steer * rate * dt * sgn;
     }
     C.steer = lerpf(C.steer, steer, std::min(1.0f, dt * STEER_RESPONSE));
@@ -646,9 +654,11 @@ void Game::updatePlayer(float dt) {
     float targetRoll = clampf(-aLat * SUSP_ROLL_PER_ACCEL, -0.10f, 0.10f);
     stepSpring(C.bodyPitch, C.pitchVel, targetPitch, dt, SUSP_K, SUSP_C);
     stepSpring(C.bodyRoll, C.rollVel, targetRoll, dt, SUSP_K, SUSP_C);
+    C.lat = stepLateral(C.lat, C.speed, steer, handbrake, tyreGrip, dt);
 
-    float nx = C.x + std::sin(C.angle) * C.speed * dt;
-    float nz = C.z + std::cos(C.angle) * C.speed * dt;
+    // Moving forward along the heading, and sideways for any slide.
+    float nx = C.x + (std::sin(C.angle) * C.speed + std::cos(C.angle) * C.lat) * dt;
+    float nz = C.z + (std::cos(C.angle) * C.speed - std::sin(C.angle) * C.lat) * dt;
     bool crashed = false;
     if (!world.hitsBuilding(nx, C.z, C.r)) C.x = nx;
     else crashed = true;
@@ -2620,6 +2630,7 @@ void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, 
     b.center = {bx, by + h * 0.5f + World::groundHeight(bx, bz), bz};
     b.dims = {w, h, d};
     b.yaw = byaw;
+    b.style = WHEEL_STYLE;
     b.color = c;
     out.push_back(b);
   };

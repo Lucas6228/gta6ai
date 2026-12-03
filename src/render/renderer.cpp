@@ -120,7 +120,10 @@ Mesh Renderer::buildMesh(const std::vector<VisBox>& boxes) const {
   Mesh mesh{};
   if (boxes.empty()) return mesh;
 
-  int vcount = (int)boxes.size() * 36;
+  // A wheel is a disc of many triangles, so the buffer is sized per shape.
+  constexpr int WHEEL_SEGS = 14;
+  int vcount = 0;
+  for (const VisBox& b : boxes) vcount += (b.style == WHEEL_STYLE) ? WHEEL_SEGS * 12 : 36;
   mesh.vertexCount = vcount;
   mesh.triangleCount = (int)boxes.size() * 12;
   mesh.vertices = (float*)MemAlloc((size_t)vcount * 3 * sizeof(float));
@@ -165,6 +168,68 @@ Mesh Renderer::buildMesh(const std::vector<VisBox>& boxes) const {
       oy = b.center.y + ry;
       oz = b.center.z + rz;
     };
+
+    if (b.style == WHEEL_STYLE) {
+      // A round wheel: a cylinder along the box X axis, radius half the box height.
+      auto toWorldPt = [&](const float* p, float* o) {
+        float rx2, ry2, rz2;
+        rotateBoxVector(p[0], p[1], p[2], b.yaw, b.pitch, b.roll, rx2, ry2, rz2);
+        o[0] = b.center.x + rx2;
+        o[1] = b.center.y + ry2;
+        o[2] = b.center.z + rz2;
+      };
+      auto wheelColor = [&](const float* n) {
+        float wn[3];
+        rotateBoxVector(n[0], n[1], n[2], b.yaw, b.pitch, b.roll, wn[0], wn[1], wn[2]);
+        float ndl = std::max(0.0f, wn[0] * lx + wn[1] * ly + wn[2] * lz);
+        float shade = 0.60f + 0.40f * ndl;
+        Color c;
+        c.r = (unsigned char)clampi((int)std::round(clampf(b.color.r * shade, 0.0f, 1.0f) * 255.0f), 0, 255);
+        c.g = (unsigned char)clampi((int)std::round(clampf(b.color.g * shade, 0.0f, 1.0f) * 255.0f), 0, 255);
+        c.b = (unsigned char)clampi((int)std::round(clampf(b.color.b * shade, 0.0f, 1.0f) * 255.0f), 0, 255);
+        c.a = 255;
+        return c;
+      };
+      // One triangle, wound so its front faces outward whichever order it was written in.
+      auto tri = [&](const float* A, const float* B, const float* C, const float* N) {
+        if (vi + 3 > vcount) return;
+        float a[3], bb[3], cc[3], nw[3];
+        toWorldPt(A, a);
+        toWorldPt(B, bb);
+        toWorldPt(C, cc);
+        rotateBoxVector(N[0], N[1], N[2], b.yaw, b.pitch, b.roll, nw[0], nw[1], nw[2]);
+        float ux = bb[0] - a[0], uy = bb[1] - a[1], uz = bb[2] - a[2];
+        float vx = cc[0] - a[0], vy = cc[1] - a[1], vz = cc[2] - a[2];
+        float cx3 = uy * vz - uz * vy, cy3 = uz * vx - ux * vz, cz3 = ux * vy - uy * vx;
+        const float* P2 = bb;
+        const float* P3 = cc;
+        if (cx3 * nw[0] + cy3 * nw[1] + cz3 * nw[2] < 0.0f) {
+          P2 = cc;
+          P3 = bb;
+        }
+        Color col = wheelColor(N);
+        put(a[0], a[1], a[2], 0.0f, 0.0f, col);
+        put(P2[0], P2[1], P2[2], 0.0f, 0.0f, col);
+        put(P3[0], P3[1], P3[2], 0.0f, 0.0f, col);
+      };
+      for (int k = 0; k < WHEEL_SEGS; k++) {
+        float a0 = 6.2831853f * k / WHEEL_SEGS, a1 = 6.2831853f * (k + 1) / WHEEL_SEGS;
+        float c0 = std::cos(a0), s0 = std::sin(a0), c1 = std::cos(a1), s1 = std::sin(a1);
+        float am = (a0 + a1) * 0.5f;
+        float nSide[3] = {0.0f, std::cos(am), std::sin(am)};
+        float pa[3] = {-hw, c0 * hh, s0 * hd}, pb[3] = {hw, c0 * hh, s0 * hd};
+        float pc[3] = {hw, c1 * hh, s1 * hd}, pd[3] = {-hw, c1 * hh, s1 * hd};
+        tri(pa, pb, pc, nSide);
+        tri(pa, pc, pd, nSide);
+        float nPos[3] = {1.0f, 0.0f, 0.0f}, nNeg[3] = {-1.0f, 0.0f, 0.0f};
+        float centrePos[3] = {hw, 0.0f, 0.0f}, centreNeg[3] = {-hw, 0.0f, 0.0f};
+        float rimPosA[3] = {hw, c0 * hh, s0 * hd}, rimPosB[3] = {hw, c1 * hh, s1 * hd};
+        float rimNegA[3] = {-hw, c0 * hh, s0 * hd}, rimNegB[3] = {-hw, c1 * hh, s1 * hd};
+        tri(centrePos, rimPosA, rimPosB, nPos);
+        tri(centreNeg, rimNegA, rimNegB, nNeg);
+      }
+      continue;
+    }
 
     for (const VtxFace& f : FACES) {
       // Only mark vertical building faces for the procedural window facade.

@@ -28,6 +28,9 @@ constexpr float BEACH_SLOPE = 0.2679f;           // tan(15 degrees)
 constexpr float BEACH_TILE = 4.0f;               // size of one sand tile
 constexpr float SEA_Y = -BEACH_W * BEACH_SLOPE;  // about -10.7 m
 
+// Box style used for wheels and hubcaps: drawn as a round disc, not a box.
+constexpr int WHEEL_STYLE = 7;
+
 struct RectXZ {
   float x0 = 0, z0 = 0, x1 = 0, z1 = 0;
 };

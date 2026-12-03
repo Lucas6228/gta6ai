@@ -269,7 +269,7 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.3.5.1", std::string(GAME_VERSION) == "1.3.5.1");
+  check("game version is 1.3.5.2", std::string(GAME_VERSION) == "1.3.5.2");
   check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));
@@ -348,6 +348,16 @@ void testBeachAndSuspension() {
   check("suspension settles on its target", std::abs(p - 0.05f) < 0.002f);
 }
 
+void testTractionAndCamera() {
+  float lat = 0.0f;
+  for (int i = 0; i < 30; i++) lat = stepLateral(lat, 25.0f, 1.0f, true, CAR_GRIP * HANDBRAKE_GRIP, 1.0f / 60.0f);
+  check("handbrake makes the rear slide out", lat > 0.5f);
+  for (int i = 0; i < 300; i++) lat = stepLateral(lat, 25.0f, 1.0f, false, CAR_GRIP, 1.0f / 60.0f);
+  check("slide fades once the handbrake is let go", std::abs(lat) < 0.1f);
+  check("no slide when the tyres have grip", understeerScale(5.0f, CAR_GRIP) == 1.0f);
+  check("turning past grip is cut back", understeerScale(19.0f, CAR_GRIP) < 0.6f);
+}
+
 }  // namespace
 
 int main() {
@@ -366,6 +376,7 @@ int main() {
   testMap();
   testRotationAndHops();
   testBeachAndSuspension();
+  testTractionAndCamera();
 
   std::printf("-------------\n%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

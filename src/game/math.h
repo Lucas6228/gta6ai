@@ -45,6 +45,24 @@ inline void stepSpring(float& x, float& v, float target, float dt, float k, floa
   x += v * dt;
 }
 
+// Tyre grip, in m/s^2 of sideways force. The handbrake cuts it so the rear can slide.
+constexpr float CAR_GRIP = 9.5f;
+constexpr float BIKE_GRIP = 8.0f;
+constexpr float HANDBRAKE_GRIP = 0.55f;
+
+// Tyres have a limited sideways grip. A turn that needs more than that is cut back.
+inline float understeerScale(float latDemand, float grip) {
+  return latDemand > grip ? grip / latDemand : 1.0f;
+}
+
+// Sideways speed. Handbrake steering pushes the car out of the turn; the tyres then
+// pull it straight again, so the slide fades when the handbrake is let go.
+inline float stepLateral(float lat, float speed, float steer, bool handbrake, float grip, float dt) {
+  if (handbrake && std::abs(speed) > 8.0f) lat += steer * speed * 0.35f * dt;
+  lat *= std::exp(-grip * 0.12f * dt);
+  return lat;
+}
+
 // A bike wipes out only when it is near top speed AND the rider has nearly full
 // steering lock AND the turn is hard enough to be over about 2 g.
 constexpr float BIKE_WIPEOUT_FULL = 0.90f;       // fraction of top speed

@@ -72,6 +72,7 @@ struct PlayerCar {
   float bodyPitch = 0.0f, bodyRoll = 0.0f;
   float pitchVel = 0.0f, rollVel = 0.0f;
   float prevSpeed = 0.0f, prevAngle = 0.0f;
+  float lat = 0.0f;  // sideways speed (slide), m/s
 };
 
 struct Traffic {
