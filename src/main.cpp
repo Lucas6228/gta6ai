@@ -416,7 +416,12 @@ int runGame(int argc, char** argv) {
   return 0;
 }
 
-int main(int argc, char** argv) { return runGame(argc, argv); }
+int main(int argc, char** argv) {
+#if defined(__ANDROID__)
+  setConfigDirOverride(GetApplicationDirectory());
+#endif
+  return runGame(argc, argv);
+}
 
 #if defined(_WIN32) && defined(_MSC_VER)
 int __stdcall WinMain(void*, void*, char*, int) { return runGame(__argc, __argv); }

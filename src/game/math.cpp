@@ -49,7 +49,14 @@ bool ensureDir(const std::string& path) {
   return !ec;
 }
 
+static std::string g_configDirOverride;
+
+void setConfigDirOverride(const std::string& dir) {
+  g_configDirOverride = dir;
+}
+
 std::string configDir() {
+  if (!g_configDirOverride.empty()) return g_configDirOverride;
   const char* overrideDir = std::getenv("GTA6_CONFIG_DIR");
   if (overrideDir && *overrideDir) return overrideDir;
 #if defined(_WIN32)

@@ -138,6 +138,9 @@ uint32_t hashSeed(int cx, int cz);
 
 // Platform helpers (used by stats / anti-cheat persistence).
 std::string configDir();
+// Android and other sandboxed platforms have no HOME or APPDATA, so the platform
+// layer sets the folder once at startup. Desktop builds never call this.
+void setConfigDirOverride(const std::string& dir);
 bool ensureDir(const std::string& path);
 std::string joinPath(const std::string& a, const std::string& b);
 uint64_t unixMillis();
