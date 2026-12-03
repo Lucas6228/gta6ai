@@ -300,6 +300,15 @@ int runGame(int argc, char** argv) {
         if (IsKeyPressed(KEY_E)) game.toggleCar();
         if (IsKeyPressed(KEY_R)) game.cycleRadio();
         if (IsKeyPressed(KEY_V)) game.toggleFirstPerson();
+        game.setWheelHeld(IsKeyDown(KEY_Q));
+        if (IsKeyPressed(KEY_ONE)) game.setWeapon(0);
+        if (IsKeyPressed(KEY_TWO)) game.setWeapon(1);
+        if (IsKeyPressed(KEY_THREE)) game.setWeapon(2);
+        if (game.wheelOpen) {
+          float wheelMove = GetMouseWheelMove();
+          if (wheelMove > 0.5f) game.cycleWeapon(-1);
+          else if (wheelMove < -0.5f) game.cycleWeapon(1);
+        }
       }
       float wheel = GetMouseWheelMove();
       if (wheel != 0.0f) game.cam.dist = clampf(game.cam.dist - wheel * 1.6f, 6.0f, 48.0f);

@@ -314,6 +314,14 @@ class Game {
   float moveX = 0.0f, moveZ = 0.0f;
   bool sprintHeld = false, shootHeld = false, handbrakeHeld = false;
   bool jumpRequested = false;
+  // Weapons: the wheel picks one. Hold Q to open it; releasing Q keeps the choice.
+  static constexpr int WEAPON_COUNT = 3;
+  int weapon = 0;
+  bool wheelOpen = false;
+  void setWheelHeld(bool held);
+  void setWeapon(int w);
+  void cycleWeapon(int dir);
+  const char* weaponNameAt(int i) const;
   float bikeCalm = 0.0f;  // seconds since the last crash: no wipeout while this runs
   float wipeLock = 0.0f;  // seconds of full-lock, near-top-speed turning
   void requestJump() { jumpRequested = true; }

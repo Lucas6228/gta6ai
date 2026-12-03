@@ -47,6 +47,7 @@ class UI {
 
  private:
   void drawHud(Game& game, UiState& st, float dt);
+  void drawWeaponWheel(Game& game);
   void drawMinimap(Game& game, float x, float y, float size);
   void drawChatLog(Game& game, bool chatOpen);
   void drawChatInput(Game& game, UiState& st);

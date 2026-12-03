@@ -269,7 +269,7 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.4.0", std::string(GAME_VERSION) == "1.4.0");
+  check("game version is 1.4.1", std::string(GAME_VERSION) == "1.4.1");
   check("current build speaks the latest protocol", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));
@@ -411,6 +411,23 @@ void testSeatsAndFirstPerson() {
   check("first person turns off", !g.cam.firstPerson);
 }
 
+void testWeapons() {
+  Game g;
+  check("pistol is the default", g.weapon == 0);
+  g.setWeapon(1);
+  check("setWeapon picks the SMG", g.weapon == 1);
+  g.cycleWeapon(1);
+  check("cycling forward wraps to the next weapon", g.weapon == 2);
+  g.cycleWeapon(1);
+  check("cycling past the last weapon wraps to the first", g.weapon == 0);
+  check("shotgun name is right", std::string(g.weaponNameAt(2)) == "SHOTGUN");
+  g.setWeapon(2);
+  g.s.shootCooldown = 0.0f;
+  g.s.busted = 0.0f;
+  g.shoot();
+  check("shotgun fires six pellets", g.s.bullets.size() == 6);
+}
+
 }  // namespace
 
 int main() {
@@ -431,6 +448,7 @@ int main() {
   testBeachAndSuspension();
   testTractionAndCamera();
   testSeatsAndFirstPerson();
+  testWeapons();
   testOccupancyPersistence();
   testBeachTraffic();
 

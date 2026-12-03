@@ -355,6 +355,21 @@ void UI::drawNameTags(Game& game) {
   }
 }
 
+void UI::drawWeaponWheel(Game& game) {
+  if (!game.wheelOpen) return;
+  float cx = GetScreenWidth() * 0.5f, cy = GetScreenHeight() * 0.5f;
+  const float r = 130.0f;
+  for (int i = 0; i < Game::WEAPON_COUNT; i++) {
+    float a0 = -90.0f + i * 120.0f, a1 = a0 + 120.0f;
+    bool active = i == game.weapon;
+    Color c = active ? Color{255, 190, 60, 235} : Color{20, 22, 28, 200};
+    DrawCircleSector(Vector2{cx, cy}, r, a0, a1, 48, c);
+    float mid = (a0 + a1) * 0.5f * DEG2RAD;
+    textCenter(game.weaponNameAt(i), cx + std::cos(mid) * r * 0.62f, cy + std::sin(mid) * r * 0.62f,
+               18.0f, active ? Color{20, 20, 20, 255} : Color{235, 235, 235, 255});
+  }
+}
+
 void UI::drawHud(Game& game, UiState& st, float dt) {
   (void)dt;
   int W = GetScreenWidth();
@@ -734,6 +749,7 @@ void UI::drawHelp(UiState& st) {
 
 void UI::draw(Game& game, UiState& st, float dt) {
   drawHud(game, st, dt);
+  drawWeaponWheel(game);
 
   if (st.chatOpen) drawChatInput(game, st);
   if (st.pauseOpen) drawPause(game, st, dt);

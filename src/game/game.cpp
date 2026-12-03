@@ -583,9 +583,25 @@ void Game::toggleCar() {
   flash("PASSENGER SEAT");
 }
 
+// Weapons. Pellets fly out in a fan; spread is the half-angle in radians.
+struct WeaponDef {
+  const char* name;
+  float cooldown;
+  int pellets;
+  float spread;
+  float speed;
+  float life;
+};
+const WeaponDef WEAPONS[3] = {
+  {"PISTOL", 0.13f, 1, 0.0f, 140.0f, 0.9f},
+  {"SMG", 0.07f, 1, 0.045f, 150.0f, 0.8f},
+  {"SHOTGUN", 0.80f, 6, 0.13f, 110.0f, 0.45f},
+};
+
 void Game::shoot() {
+  const WeaponDef& W = WEAPONS[clampi(weapon, 0, WEAPON_COUNT - 1)];
   if (s.busted > 0.0f || s.shootCooldown > 0.0f) return;
-  s.shootCooldown = 0.13f;
+  s.shootCooldown = W.cooldown;
 
   float sx = s.inCar ? s.car.x : s.player.x;
   float sz = s.inCar ? s.car.z : s.player.z;
@@ -600,35 +616,57 @@ void Game::shoot() {
     px = ax + dx * t;
     pz = az + dz * t;
   }
-  float dirx = px - sx, dirz = pz - sz;
-  float l = std::sqrt(dirx * dirx + dirz * dirz);
+  float aimX = px - sx, aimZ = pz - sz;
+  float l = std::sqrt(aimX * aimX + aimZ * aimZ);
   if (l < 0.0001f) l = 1.0f;
-  dirx /= l;
-  dirz /= l;
+  aimX /= l;
+  aimZ /= l;
 
-  float ox = sx + dirx * 1.6f;
-  float oz = sz + dirz * 1.6f;
-  Bullet b;
-  b.x = ox;
-  b.y = 1.15f;
-  b.z = oz;
-  b.vx = dirx * 140.0f;
-  b.vz = dirz * 140.0f;
-  b.life = 0.9f;
-  s.bullets.push_back(b);
-  addParts(ox, 1.15f, oz, 1.0f, 0.85f, 0.45f, 3, 12.0f, 0.2f);
+  bool first = true;
+  for (int p = 0; p < W.pellets; p++) {
+    float a = W.spread == 0.0f ? 0.0f : randf(-W.spread, W.spread);
+    float dirx = aimX * std::cos(a) - aimZ * std::sin(a);
+    float dirz = aimX * std::sin(a) + aimZ * std::cos(a);
+    float ox = sx + dirx * 1.6f;
+    float oz = sz + dirz * 1.6f;
+    Bullet b;
+    b.x = ox;
+    b.y = 1.15f;
+    b.z = oz;
+    b.vx = dirx * W.speed;
+    b.vz = dirz * W.speed;
+    b.life = W.life;
+    s.bullets.push_back(b);
+    if (first) addParts(ox, 1.15f, oz, 1.0f, 0.85f, 0.45f, 3, 12.0f, 0.2f);
+    first = false;
 
-  if (net.online()) {
-    ByteWriter w;
-    w.u8('f');
-    w.u32(0);
-    w.f32(ox);
-    w.f32(oz);
-    w.f32(dirx);
-    w.f32(dirz);
-    if (net.hosting()) net.broadcast(w.data().data(), w.size());
-    else net.sendToHost(w.data().data(), w.size());
+    if (net.online()) {
+      ByteWriter w;
+      w.u8('f');
+      w.u32(0);
+      w.f32(ox);
+      w.f32(oz);
+      w.f32(dirx);
+      w.f32(dirz);
+      if (net.hosting()) net.broadcast(w.data().data(), w.size());
+      else net.sendToHost(w.data().data(), w.size());
+    }
   }
+}
+
+void Game::setWheelHeld(bool held) { wheelOpen = held; }
+
+void Game::setWeapon(int w) {
+  weapon = clampi(w, 0, WEAPON_COUNT - 1);
+  flash(std::string("WEAPON: ") + WEAPONS[weapon].name);
+}
+
+void Game::cycleWeapon(int dir) {
+  setWeapon((weapon + dir + WEAPON_COUNT) % WEAPON_COUNT);
+}
+
+const char* Game::weaponNameAt(int i) const {
+  return WEAPONS[clampi(i, 0, WEAPON_COUNT - 1)].name;
 }
 
 void Game::cycleRadio() {
