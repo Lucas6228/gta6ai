@@ -22,7 +22,7 @@ jobs:
           - os: ubuntu-24.04
             artifact: gta6-linux-x64
             binary: build/gta6
-          - os: macos-14
+          - os: macos-latest
             artifact: gta6-macos-arm64
             binary: build/gta6
 
