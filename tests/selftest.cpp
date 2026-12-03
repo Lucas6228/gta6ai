@@ -269,7 +269,7 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.3.0", std::string(GAME_VERSION) == "1.3.0");
+  check("game version is 1.3.1", std::string(GAME_VERSION) == "1.3.1");
   check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));
@@ -322,10 +322,12 @@ void testRotationAndHops() {
   check("a hop peaks between 1 and 1.4 m", peak > 1.0f && peak < 1.4f);
   check("a hop lands back on the ground", h == 0.0f && v == 0.0f);
 
-  check("bike at 60 mph in a hard turn wipes out", bikeWipeout(true, 30.0f, 1.0f));
-  check("bike at 40 mph does not wipe out", !bikeWipeout(true, 18.0f, 1.0f));
-  check("bike in a gentle turn does not wipe out", !bikeWipeout(true, 30.0f, 0.2f));
-  check("car never wipes out", !bikeWipeout(false, 30.0f, 1.0f));
+  const float bikeTop = 72.0f;
+  check("bike at top speed with full lock wipes out", bikeWipeout(true, 70.0f, bikeTop, 1.0f, 1.0f));
+  check("bike at half speed with full lock is safe", !bikeWipeout(true, 36.0f, bikeTop, 1.0f, 1.0f));
+  check("bike at top speed with half lock is safe", !bikeWipeout(true, 70.0f, bikeTop, 0.5f, 1.0f));
+  check("bike at top speed in a gentle turn is safe", !bikeWipeout(true, 70.0f, bikeTop, 1.0f, 0.2f));
+  check("car never wipes out", !bikeWipeout(false, 70.0f, bikeTop, 1.0f, 1.0f));
 }
 
 }  // namespace

@@ -39,11 +39,14 @@ inline void stepHop(float& height, float& vel, bool jumpRequested, float dt) {
   }
 }
 
-// A bike at 60 mph or more that turns hard enough to exceed about 1.2 g wipes out.
-constexpr float BIKE_WIPEOUT_SPEED = 26.8f;      // 60 mph in m/s
-constexpr float BIKE_WIPEOUT_LATERAL = 12.0f;    // m/s^2
-inline bool bikeWipeout(bool bike, float speed, float yawRate) {
-  return bike && std::abs(speed) >= BIKE_WIPEOUT_SPEED &&
+// A bike wipes out only when it is near top speed AND the rider has nearly full
+// steering lock AND the turn is hard enough to be over about 2 g.
+constexpr float BIKE_WIPEOUT_FULL = 0.90f;       // fraction of top speed
+constexpr float BIKE_WIPEOUT_STEER = 0.95f;      // nearly full lock
+constexpr float BIKE_WIPEOUT_LATERAL = 20.0f;    // m/s^2
+inline bool bikeWipeout(bool bike, float speed, float vMax, float steerInput, float yawRate) {
+  return bike && std::abs(speed) >= BIKE_WIPEOUT_FULL * vMax &&
+         std::abs(steerInput) >= BIKE_WIPEOUT_STEER &&
          std::abs(speed) * std::abs(yawRate) >= BIKE_WIPEOUT_LATERAL;
 }
 

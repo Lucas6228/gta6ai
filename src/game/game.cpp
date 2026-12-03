@@ -13,6 +13,10 @@ namespace g6 {
 
 namespace {
 
+// Steering feel: lower rate and slower response make the wheel easier to hold.
+constexpr float STEER_EASE = 0.62f;
+constexpr float STEER_RESPONSE = 5.0f;
+
 constexpr float SHADOW_HALF = 0.004f;
 
 const Col CAR_COLORS[] = {
@@ -616,15 +620,15 @@ void Game::updatePlayer(float dt) {
     if (std::abs(C.speed) > 0.3f) {
       float sgn = C.speed > 0 ? 1.0f : -1.0f;
       float grip = clampf(std::abs(C.speed) / 6.0f, 0.0f, 1.0f);
-      float rate = vSteer * grip * (1.0f - clampf(std::abs(C.speed) / vSteerFall, 0.0f, 0.42f));
+      float rate = STEER_EASE * vSteer * grip * (1.0f - clampf(std::abs(C.speed) / vSteerFall, 0.0f, 0.42f));
       if (handbrake) rate *= 1.5f;
-      if (bikeWipeout(def.bike, C.speed, steer * rate) && s.busted <= 0.0f) {
+      if (bikeWipeout(def.bike, C.speed, vMax, steer, rate) && s.busted <= 0.0f) {
         wasted();
         if (s.busted > 0.0f) s.bustedText = "WIPED OUT";
       }
       C.angle -= steer * rate * dt * sgn;
     }
-    C.steer = lerpf(C.steer, steer, std::min(1.0f, dt * 9.0f));
+    C.steer = lerpf(C.steer, steer, std::min(1.0f, dt * STEER_RESPONSE));
 
     float nx = C.x + std::sin(C.angle) * C.speed * dt;
     float nz = C.z + std::cos(C.angle) * C.speed * dt;
@@ -819,14 +823,15 @@ void Game::spawnPointNear(float minD, float maxD, float& outX, float& outZ) {
     float a = randf(0.0f, TAU), d = randf(minD, maxD);
     float x = px + std::cos(a) * d;
     float z = pz + std::sin(a) * d;
-    if (!world.hitsBuilding(x, z, 1.2f)) {
+    if (World::inMap(x, z) && !world.hitsBuilding(x, z, 1.2f)) {
       outX = x;
       outZ = z;
       return;
     }
   }
-  outX = px + randf(-40.0f, 40.0f);
-  outZ = pz + randf(-40.0f, 40.0f);
+  const float edge = MAP_HALF_SIZE - 12.0f;
+  outX = clampf(px + randf(-40.0f, 40.0f), -edge, edge);
+  outZ = clampf(pz + randf(-40.0f, 40.0f), -edge, edge);
 }
 
 void Game::makePed(Ped& p) {
@@ -892,17 +897,20 @@ void Game::updateTraffic(float dt) {
     }
     float x, z, yaw;
     trafficPos(c, x, z, yaw);
-    if (anchorDist2(x, z) > 470.0f * 470.0f) s.cars.erase(s.cars.begin() + (long)n);
+    if (anchorDist2(x, z) > 470.0f * 470.0f || !World::inMap(x, z)) s.cars.erase(s.cars.begin() + (long)n);
   }
 
   int target = 26;
   if (net.hosting() && net.clientCount() > 0) {
     target = std::min(46, 26 + net.clientCount() * 8);
   }
-  while ((int)s.cars.size() < target) {
+  for (int tries = 0; (int)s.cars.size() < target && tries < 200; tries++) {
     const Vec2& a = anchors[randi(0, (int)anchors.size() - 1)];
     Traffic c;
     makeTrafficCar(c, a.x, a.z);
+    float x, z, yaw;
+    trafficPos(c, x, z, yaw);
+    if (!World::inMap(x, z)) continue;
     s.cars.push_back(c);
   }
 }
@@ -913,7 +921,7 @@ void Game::updatePeds(float dt) {
 
   for (size_t i = s.peds.size(); i-- > 0;) {
     Ped& p = s.peds[i];
-    if (p.dead) {
+    if (p.dead || !World::inMap(p.x, p.z)) {
       s.peds.erase(s.peds.begin() + (long)i);
       continue;
     }
