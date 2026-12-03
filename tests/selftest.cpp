@@ -269,7 +269,7 @@ void prepareConfigDir() {
 }
 
 void testVersion() {
-  check("game version is 1.3.1", std::string(GAME_VERSION) == "1.3.1");
+  check("game version is 1.3.5", std::string(GAME_VERSION) == "1.3.5");
   check("current build speaks protocol 2", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));
@@ -330,6 +330,24 @@ void testRotationAndHops() {
   check("car never wipes out", !bikeWipeout(false, 70.0f, bikeTop, 1.0f, 1.0f));
 }
 
+void testBeachAndSuspension() {
+  check("inland ground is flat", World::groundHeight(0.0f, 0.0f) == 0.0f);
+  check("sea level at the map edge", std::abs(World::groundHeight(MAP_HALF_SIZE - 0.01f, 0.0f) - SEA_Y) < 0.05f);
+  check("beach halfway down is about 5.4 m", std::abs(World::groundHeight(MAP_HALF_SIZE - 20.0f, 0.0f) + 5.36f) < 0.05f);
+  check("beach slope is 15 degrees", std::abs(std::atan(BEACH_SLOPE) * 57.2958f - 15.0f) < 0.1f);
+  World w;
+  w.setSeed(5);
+  const Chunk* edge = w.ensureChunk(MAP_HALF_CHUNKS - 1, 0);
+  bool tilted = false;
+  for (const VisBox& b : edge->visuals) {
+    if (b.roll != 0.0f || b.pitch != 0.0f) tilted = true;
+  }
+  check("edge chunk has tilted beach tiles", tilted);
+  float p = 0.0f, v = 0.0f;
+  for (int i = 0; i < 180; i++) stepSpring(p, v, 0.05f, 1.0f / 60.0f, 60.0f, 11.0f);
+  check("suspension settles on its target", std::abs(p - 0.05f) < 0.002f);
+}
+
 }  // namespace
 
 int main() {
@@ -347,6 +365,7 @@ int main() {
   testMoneyCarriesOver();
   testMap();
   testRotationAndHops();
+  testBeachAndSuspension();
 
   std::printf("-------------\n%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

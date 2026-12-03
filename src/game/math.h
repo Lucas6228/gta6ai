@@ -39,6 +39,12 @@ inline void stepHop(float& height, float& vel, bool jumpRequested, float dt) {
   }
 }
 
+// One step of a damped spring pulling x toward target (used for body roll and dive).
+inline void stepSpring(float& x, float& v, float target, float dt, float k, float c) {
+  v += (k * (target - x) - c * v) * dt;
+  x += v * dt;
+}
+
 // A bike wipes out only when it is near top speed AND the rider has nearly full
 // steering lock AND the turn is hard enough to be over about 2 g.
 constexpr float BIKE_WIPEOUT_FULL = 0.90f;       // fraction of top speed

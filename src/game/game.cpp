@@ -17,6 +17,12 @@ namespace {
 constexpr float STEER_EASE = 0.62f;
 constexpr float STEER_RESPONSE = 5.0f;
 
+// Suspension: a damped spring pulls the body toward a lean set by the car's forces.
+constexpr float SUSP_K = 60.0f;
+constexpr float SUSP_C = 11.0f;
+constexpr float SUSP_PITCH_PER_ACCEL = 0.004f;
+constexpr float SUSP_ROLL_PER_ACCEL = 0.004f;
+
 constexpr float SHADOW_HALF = 0.004f;
 
 const Col CAR_COLORS[] = {
@@ -629,6 +635,17 @@ void Game::updatePlayer(float dt) {
       C.angle -= steer * rate * dt * sgn;
     }
     C.steer = lerpf(C.steer, steer, std::min(1.0f, dt * STEER_RESPONSE));
+
+    // Body roll and dive from the forces on the car.
+    float safeDt = std::max(dt, 1e-4f);
+    float aLong = (C.speed - C.prevSpeed) / safeDt;
+    float aLat = C.speed * ((C.angle - C.prevAngle) / safeDt);
+    C.prevSpeed = C.speed;
+    C.prevAngle = C.angle;
+    float targetPitch = clampf(-aLong * SUSP_PITCH_PER_ACCEL, -0.10f, 0.10f);
+    float targetRoll = clampf(-aLat * SUSP_ROLL_PER_ACCEL, -0.10f, 0.10f);
+    stepSpring(C.bodyPitch, C.pitchVel, targetPitch, dt, SUSP_K, SUSP_C);
+    stepSpring(C.bodyRoll, C.rollVel, targetRoll, dt, SUSP_K, SUSP_C);
 
     float nx = C.x + std::sin(C.angle) * C.speed * dt;
     float nz = C.z + std::cos(C.angle) * C.speed * dt;
@@ -2573,14 +2590,34 @@ std::string speedTextFor(const Settings& settings, float units) {
 }
 
 void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, Col col,
-                         bool isCop, float t, float hp, float steer, int veh) const {
+                         bool isCop, float t, float hp, float steer, int veh,
+                         float bodyPitch, float bodyRoll) const {
   const VehicleDef& def = defFor(veh);
   float fx = std::sin(yaw), fz = std::cos(yaw);
   float rx = std::cos(yaw), rz = -std::sin(yaw);
 
+  // The car is built with its base on the ground at (x, z). The body parts tilt
+  // around a pivot near the middle of the car; the wheels stay on the ground.
+  const float gy = World::groundHeight(x, z);
+  const float pivotY = gy + 0.65f;
   auto add = [&](float bx, float by, float bz, float w, float h, float d, Col c, float byaw) {
     VisBox b;
-    b.center = {bx, by + h * 0.5f, bz};
+    float cyw = by + h * 0.5f + gy;
+    float lx, ly, lz, tx, ty, tz, wx, wy, wz;
+    rotateBoxVector(bx - x, cyw - pivotY, bz - z, -yaw, 0.0f, 0.0f, lx, ly, lz);
+    rotateBoxVector(lx, ly, lz, 0.0f, bodyPitch, bodyRoll, tx, ty, tz);
+    rotateBoxVector(tx, ty, tz, yaw, 0.0f, 0.0f, wx, wy, wz);
+    b.center = {x + wx, pivotY + wy, z + wz};
+    b.dims = {w, h, d};
+    b.yaw = byaw;
+    b.pitch = bodyPitch;
+    b.roll = bodyRoll;
+    b.color = c;
+    out.push_back(b);
+  };
+  auto addWheel = [&](float bx, float by, float bz, float w, float h, float d, Col c, float byaw) {
+    VisBox b;
+    b.center = {bx, by + h * 0.5f + World::groundHeight(bx, bz), bz};
     b.dims = {w, h, d};
     b.yaw = byaw;
     b.color = c;
@@ -2588,7 +2625,7 @@ void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, 
   };
   auto shadow = [&](float w, float d) {
     VisBox b;
-    b.center = {x, shadowCenterY(x, z), z};
+    b.center = {x, shadowCenterY(x, z) + gy, z};
     b.dims = {w, SHADOW_HALF * 2.0f, d};
     b.yaw = yaw;
     b.color = {0.05f, 0.05f, 0.06f};
@@ -2598,8 +2635,8 @@ void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, 
   if (def.bike) {
     shadow(1.35f, 3.3f);
     Col wheel{0.045f, 0.045f, 0.055f};
-    add(x + fx * 1.45f, 0.05f, z + fz * 1.45f, 0.20f, 0.62f, 0.62f, wheel, yaw + steer * 0.5f);
-    add(x - fx * 1.45f, 0.05f, z - fz * 1.45f, 0.20f, 0.62f, 0.62f, wheel, yaw);
+    addWheel(x + fx * 1.45f, 0.05f, z + fz * 1.45f, 0.20f, 0.62f, 0.62f, wheel, yaw + steer * 0.5f);
+    addWheel(x - fx * 1.45f, 0.05f, z - fz * 1.45f, 0.20f, 0.62f, 0.62f, wheel, yaw);
     add(x, 0.40f, z, 0.20f, 0.26f, 2.05f, {0.05f, 0.05f, 0.06f}, yaw);
     add(x, 0.52f, z, 0.42f, 0.34f, 0.60f, {0.08f, 0.08f, 0.09f}, yaw);
     add(x + fx * 0.30f, 0.74f, z + fz * 0.30f, 0.52f, 0.38f, 0.95f, col, yaw);
@@ -2643,10 +2680,10 @@ void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, 
   shadow(w + 1.1f, len + 1.2f);
 
   Col wheel{0.055f, 0.055f, 0.065f};
-  add(x + fx * wf + rx * ws, 0.02f, z + fz * wf + rz * ws, 0.36f, 0.56f, 0.56f, wheel, yaw + steer * 0.5f);
-  add(x + fx * wf - rx * ws, 0.02f, z + fz * wf - rz * ws, 0.36f, 0.56f, 0.56f, wheel, yaw + steer * 0.5f);
-  add(x + fx * wr + rx * ws, 0.02f, z + fz * wr + rz * ws, 0.36f, 0.56f, 0.56f, wheel, yaw);
-  add(x + fx * wr - rx * ws, 0.02f, z + fz * wr - rz * ws, 0.36f, 0.56f, 0.56f, wheel, yaw);
+  addWheel(x + fx * wf + rx * ws, 0.02f, z + fz * wf + rz * ws, 0.36f, 0.56f, 0.56f, wheel, yaw + steer * 0.5f);
+  addWheel(x + fx * wf - rx * ws, 0.02f, z + fz * wf - rz * ws, 0.36f, 0.56f, 0.56f, wheel, yaw + steer * 0.5f);
+  addWheel(x + fx * wr + rx * ws, 0.02f, z + fz * wr + rz * ws, 0.36f, 0.56f, 0.56f, wheel, yaw);
+  addWheel(x + fx * wr - rx * ws, 0.02f, z + fz * wr - rz * ws, 0.36f, 0.56f, 0.56f, wheel, yaw);
 
   add(x, bodyB, z, w, h, len, col, yaw);
   add(x, bodyTop, z, cw, ch, cl, {0.09f, 0.11f, 0.14f}, yaw);
@@ -2676,8 +2713,8 @@ void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, 
   float wheelY = 0.02f + 0.28f - 0.15f;
   for (int side = -1; side <= 1; side += 2) {
     float hxo = (ws + 0.19f) * side;
-    add(x + fx * wf + rx * hxo, wheelY, z + fz * wf + rz * hxo, 0.02f, 0.30f, 0.30f, hub, yaw);
-    add(x + fx * wr + rx * hxo, wheelY, z + fz * wr + rz * hxo, 0.02f, 0.30f, 0.30f, hub, yaw);
+    addWheel(x + fx * wf + rx * hxo, wheelY, z + fz * wf + rz * hxo, 0.02f, 0.30f, 0.30f, hub, yaw);
+    addWheel(x + fx * wr + rx * hxo, wheelY, z + fz * wr + rz * hxo, 0.02f, 0.30f, 0.30f, hub, yaw);
   }
 
   if (hp < 40.0f) {
@@ -2704,20 +2741,21 @@ void Game::buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, 
 void Game::buildBoxes(std::vector<VisBox>& out) const {
   auto pedBoxes = [&](float x, float z, float yaw, Col shirt, Col skin, float walk) {
     float bob = std::sin(walk) * 0.07f;
+    const float gy = World::groundHeight(x, z);
     VisBox sh;
-    sh.center = {x, shadowCenterY(x, z), z};
+    sh.center = {x, shadowCenterY(x, z) + gy, z};
     sh.dims = {1.0f, SHADOW_HALF * 2.0f, 1.0f};
     sh.yaw = yaw;
     sh.color = {0.05f, 0.05f, 0.06f};
     out.push_back(sh);
     VisBox b;
-    b.center = {x, 0.12f + bob + 1.12f * 0.5f, z};
+    b.center = {x, 0.12f + bob + 1.12f * 0.5f + gy, z};
     b.dims = {0.62f, 1.12f, 0.46f};
     b.yaw = yaw;
     b.color = shirt;
     out.push_back(b);
     VisBox hd;
-    hd.center = {x, 1.24f + bob + 0.22f, z};
+    hd.center = {x, 1.24f + bob + 0.22f + gy, z};
     hd.dims = {0.44f, 0.44f, 0.44f};
     hd.yaw = yaw;
     hd.color = skin;
@@ -2728,19 +2766,20 @@ void Game::buildBoxes(std::vector<VisBox>& out) const {
   auto stickBoxes = [&](float x, float z, float yaw, Col shirt, Col skin, float walk, float lift) {
     float fx = std::sin(yaw), fz = std::cos(yaw);
     float rx = std::cos(yaw), rz = -std::sin(yaw);
+    const float gy = World::groundHeight(x, z);
     float swing = std::sin(walk) * 0.18f;
     Col trousers{0.14f, 0.14f, 0.20f};
     // ox = sideways from the body, oz = forward, oy = height of the bottom face.
     auto piece = [&](float ox, float oy, float oz, float w, float h, float d, Col c) {
       VisBox b;
-      b.center = {x + rx * ox + fx * oz, lift + oy + h * 0.5f, z + rz * ox + fz * oz};
+      b.center = {x + rx * ox + fx * oz, lift + gy + oy + h * 0.5f, z + rz * ox + fz * oz};
       b.dims = {w, h, d};
       b.yaw = yaw;
       b.color = c;
       out.push_back(b);
     };
     VisBox sh;
-    sh.center = {x, shadowCenterY(x, z), z};
+    sh.center = {x, shadowCenterY(x, z) + gy, z};
     sh.dims = {0.8f, SHADOW_HALF * 2.0f, 0.8f};
     sh.yaw = yaw;
     sh.color = {0.05f, 0.05f, 0.06f};
@@ -2784,7 +2823,7 @@ void Game::buildBoxes(std::vector<VisBox>& out) const {
 
   if (s.inCar) {
     buildCarBoxes(out, s.car.x, s.car.z, s.car.angle, s.car.color, false, 0.0f, s.car.hp,
-                  s.car.steer, s.car.veh);
+                  s.car.steer, s.car.veh, s.car.bodyPitch, s.car.bodyRoll);
   } else {
     stickBoxes(s.player.x, s.player.z, s.player.angle, {0.96f, 0.96f, 0.96f},
                {0.85f, 0.66f, 0.5f}, s.player.walk, s.player.jumpY);

@@ -21,6 +21,13 @@ constexpr float LANE = 4.4f;
 constexpr int MAP_HALF_CHUNKS = 10;
 constexpr float MAP_HALF_SIZE = MAP_HALF_CHUNKS * CHUNK;
 
+// The beach is a 15 degree slope along the whole map edge. Land is flat at 0 until
+// BEACH_W metres from the edge, then falls to the sea at SEA_Y.
+constexpr float BEACH_W = 40.0f;
+constexpr float BEACH_SLOPE = 0.2679f;           // tan(15 degrees)
+constexpr float BEACH_TILE = 4.0f;               // size of one sand tile
+constexpr float SEA_Y = -BEACH_W * BEACH_SLOPE;  // about -10.7 m
+
 struct RectXZ {
   float x0 = 0, z0 = 0, x1 = 0, z1 = 0;
 };
@@ -53,6 +60,10 @@ class World {
   void setSeed(uint32_t seed);
   uint32_t seed() const { return seed_; }
   static bool inMap(float x, float z);
+  // Distance in metres to the nearest map edge (inside the map).
+  static float edgeDist(float x, float z);
+  // Height of the ground at a point: flat land, a beach slope, or the sea outside.
+  static float groundHeight(float x, float z);
   bool hitsBuilding(float x, float z, float r) const;
   Chunk* getChunk(int cx, int cz);
   const Chunk* getChunk(int cx, int cz) const;

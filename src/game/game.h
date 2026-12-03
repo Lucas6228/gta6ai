@@ -68,6 +68,10 @@ struct PlayerCar {
   float steer = 0.0f;
   Col color{0.8f, 0.8f, 0.8f};
   int veh = 1;
+  // Suspension: the body leans in corners and dips under braking.
+  float bodyPitch = 0.0f, bodyRoll = 0.0f;
+  float pitchVel = 0.0f, rollVel = 0.0f;
+  float prevSpeed = 0.0f, prevAngle = 0.0f;
 };
 
 struct Traffic {
@@ -253,7 +257,7 @@ class Game {
   // rendering data
   void buildBoxes(std::vector<VisBox>& out) const;
   void buildCarBoxes(std::vector<VisBox>& out, float x, float z, float yaw, Col col,
-                     bool isCop, float t, float hp, float steer, int veh) const;
+                     bool isCop, float t, float hp, float steer, int veh, float bodyPitch = 0.0f, float bodyRoll = 0.0f) const;
 
   float randf(float a, float b);
   int randi(int a, int b);

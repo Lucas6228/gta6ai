@@ -1,5 +1,6 @@
 #include "game/world.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace g6 {
@@ -8,6 +9,7 @@ namespace {
 
 const Col COL_ROAD{0.185f, 0.195f, 0.215f};
 const Col COL_WATER{0.10f, 0.32f, 0.48f};
+const Col COL_SAND{0.82f, 0.74f, 0.52f};
 const Col COL_WALK{0.56f, 0.555f, 0.52f};
 const Col COL_GRASS{0.20f, 0.36f, 0.18f};
 const Col COL_LINE{0.80f, 0.70f, 0.28f};
@@ -34,6 +36,20 @@ inline void pushBox(std::vector<VisBox>& out, float x, float y, float z, float w
   out.push_back(b);
 }
 
+// One 4 m sand tile. Its top surface lies on the beach slope, tilted toward the
+// nearest edge (roll for the east and west edges, pitch for the north and south).
+inline void pushBeachTile(std::vector<VisBox>& out, float x, float z) {
+  VisBox b;
+  b.center = {x, World::groundHeight(x, z) - 0.25f, z};
+  b.dims = {BEACH_TILE, 0.5f, BEACH_TILE};
+  b.color = COL_SAND;
+  const float ang = std::atan(BEACH_SLOPE);
+  float ex = MAP_HALF_SIZE - std::abs(x), ez = MAP_HALF_SIZE - std::abs(z);
+  if (ex < ez) b.roll = x > 0.0f ? -ang : ang;
+  else b.pitch = z > 0.0f ? -ang : ang;
+  out.push_back(b);
+}
+
 }  // namespace
 
 World::World() = default;
@@ -47,6 +63,16 @@ void World::setSeed(uint32_t seed) {
 
 bool World::inMap(float x, float z) {
   return x >= -MAP_HALF_SIZE && x < MAP_HALF_SIZE && z >= -MAP_HALF_SIZE && z < MAP_HALF_SIZE;
+}
+
+float World::edgeDist(float x, float z) {
+  return std::min(MAP_HALF_SIZE - std::abs(x), MAP_HALF_SIZE - std::abs(z));
+}
+
+float World::groundHeight(float x, float z) {
+  if (!inMap(x, z)) return SEA_Y;
+  float d = edgeDist(x, z);
+  return d >= BEACH_W ? 0.0f : -(BEACH_W - d) * BEACH_SLOPE;
 }
 
 std::unique_ptr<Chunk> World::generateChunk(int cx, int cz) const {
@@ -63,11 +89,24 @@ std::unique_ptr<Chunk> World::generateChunk(int cx, int cz) const {
 
   if (cx < -MAP_HALF_CHUNKS || cx >= MAP_HALF_CHUNKS || cz < -MAP_HALF_CHUNKS || cz >= MAP_HALF_CHUNKS) {
     // Outside the map is open water: one box per chunk.
-    pushBox(arr, baseX + CHUNK / 2, -0.6f, baseZ + CHUNK / 2, CHUNK, 0.5f, CHUNK, COL_WATER);
+    pushBox(arr, baseX + CHUNK / 2, SEA_Y - 0.5f, baseZ + CHUNK / 2, CHUNK, 0.5f, CHUNK, COL_WATER);
     return ch;
   }
 
-  pushBox(arr, baseX + CHUNK / 2, -1.0f, baseZ + CHUNK / 2, CHUNK, 1.0f, CHUNK, COL_ROAD);
+  // Chunks near the map edge have a beach. Their road is laid per cell, and the
+  // beach tiles replace the city in the beach band.
+  const bool partial = edgeDist(baseX + CHUNK / 2, baseZ + CHUNK / 2) < BEACH_W + CHUNK * 0.8f;
+  if (!partial) pushBox(arr, baseX + CHUNK / 2, -1.0f, baseZ + CHUNK / 2, CHUNK, 1.0f, CHUNK, COL_ROAD);
+  if (partial) {
+    int n = (int)(CHUNK / BEACH_TILE);
+    for (int i = 0; i < n; i++) {
+      for (int j = 0; j < n; j++) {
+        float tx = baseX + (i + 0.5f) * BEACH_TILE;
+        float tz = baseZ + (j + 0.5f) * BEACH_TILE;
+        if (edgeDist(tx, tz) < BEACH_W) pushBeachTile(arr, tx, tz);
+      }
+    }
+  }
 
   for (int i = 0; i < CHUNK_CELLS; i++) {
     for (int j = 0; j < CHUNK_CELLS; j++) {
@@ -75,6 +114,9 @@ std::unique_ptr<Chunk> World::generateChunk(int cx, int cz) const {
       int gz = cz * CHUNK_CELLS + j;
       float cellX = gx * CELL;
       float cellZ = gz * CELL;
+      float cellCx = cellX + CELL / 2.0f, cellCz = cellZ + CELL / 2.0f;
+      if (edgeDist(cellCx, cellCz) < BEACH_W) continue;  // the beach tiles cover this cell
+      if (partial) pushBox(arr, cellCx, -1.0f, cellCz, CELL, 1.0f, CELL, COL_ROAD);
 
       // Centre lines on the two grid lines this cell owns. Each line stops short
       // of the crossing, so two line tops never sit at the same height (that
