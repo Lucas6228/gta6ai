@@ -540,7 +540,12 @@ void appFrame() {
 
   bool fire = false;
   if (focusGame && !game.weaponWheelOpen()) {
-    if (st.cursorCaptured && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) fire = true;
+    // Android/iOS map touch slot 0 onto the left mouse button, and the iOS
+    // bridge also feeds the first finger into the mouse position. On a phone
+    // that makes every camera or joystick drag look like a held click, so the
+    // trigger would fire while looking around. In touch mode only the FIRE
+    // button is allowed to shoot.
+    if (!st.touchMode && st.cursorCaptured && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) fire = true;
     if (padAvailable && (IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_TRIGGER_2) || padRT > 0.4f)) {
       fire = true;
     }
@@ -549,7 +554,11 @@ void appFrame() {
   game.setShoot(fire);
 
   if (focusGame) {
-    if (!game.weaponWheelOpen() && st.cursorCaptured && a.framesToSkipLook <= 0) {
+    // The touch path already forwards drag deltas below; applying GetMouseDelta
+    // as well would double the camera speed on iOS (where the first finger is
+    // mirrored into the mouse) and can jitter on Android.
+    if (!st.touchMode && !game.weaponWheelOpen() && st.cursorCaptured &&
+        a.framesToSkipLook <= 0) {
       Vector2 d = GetMouseDelta();
       if (std::isfinite(d.x) && std::isfinite(d.y)) game.addLook(d.x, d.y);
     }
