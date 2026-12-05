@@ -186,7 +186,20 @@ bool appInit(int argc, char** argv) {
 
   unsigned int flags = FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT;
   SetConfigFlags(flags);
+#if defined(GTA6_IOS)
+  // The UIKit bridge pushed the real drawable size into raylib before calling
+  // game_init(). InitWindow must use that size, otherwise raylib serves a
+  // 1280x720 logical screen into a much larger framebuffer.
+  int initW = GetScreenWidth();
+  int initH = GetScreenHeight();
+  if (initW <= 0 || initH <= 0) {
+    initW = 1280;
+    initH = 720;
+  }
+  InitWindow(initW, initH, "GRAND THEFT OTOMATIC VI");
+#else
   InitWindow(1280, 720, "GRAND THEFT OTOMATIC VI");
+#endif
   SetExitKey(KEY_NULL);
   SetWindowMinSize(800, 450);
 #if defined(__ANDROID__)

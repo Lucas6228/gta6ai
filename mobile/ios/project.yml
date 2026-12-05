@@ -30,7 +30,6 @@ settings:
       -DGTA6_IOS=1
       -DGTA6_ENABLE_NETWORK=0
       -Wno-deprecated-declarations
-      -include $(SRCROOT)/raylib_ios_glcompat.h
     HEADER_SEARCH_PATHS:
       - $(SRCROOT)/../../vendor-ios/include
       - $(SRCROOT)/../../src
