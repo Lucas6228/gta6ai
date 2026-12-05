@@ -61,7 +61,9 @@ jobs:
         run: brew install xcodegen
 
       - name: Build raylib 6.2 for iOS
-        run: bash mobile/ios/build-raylib.sh device
+        run: |
+          chmod +x mobile/ios/*.sh
+          bash mobile/ios/build-raylib.sh device
 
       - name: Generate Xcode project
         working-directory: mobile/ios
