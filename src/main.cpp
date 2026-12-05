@@ -267,8 +267,12 @@ bool appInit(int argc, char** argv) {
   }
 
   unsigned int flags = FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT;
+#if defined(GTA6_IOS) || defined(__ANDROID__)
+  // Phones: draw at the panel's full pixel density instead of an upscaled 1x image.
+  flags |= FLAG_WINDOW_HIGHDPI;
+#endif
   SetConfigFlags(flags);
-#if defined(GTA6_IOS)
+#if defined(GTA6_IOS) || defined(__ANDROID__)
   // The UIKit bridge pushed the real drawable size into raylib before calling
   // game_init(). InitWindow must use that size, otherwise raylib serves a
   // 1280x720 logical screen into a much larger framebuffer.
@@ -279,6 +283,9 @@ bool appInit(int argc, char** argv) {
     initH = 720;
   }
   InitWindow(initW, initH, "GRAND THEFT OTOMATIC VI");
+#elif defined(__ANDROID__)
+  // Android: size the window to the device's own surface, not a fixed 1280x720.
+  InitWindow(0, 0, "GRAND THEFT OTOMATIC VI");
 #else
   InitWindow(1280, 720, "GRAND THEFT OTOMATIC VI");
 #endif
