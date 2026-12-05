@@ -574,6 +574,18 @@ void appFrame() {
       if (game.weaponWheelOpen()) game.cycleWeapon(wheel > 0.0f ? 1 : -1);
       else game.cam.dist = clampf(game.cam.dist - wheel * 1.6f, 6.0f, 48.0f);
     }
+    // Pinch to zoom the camera on touch screens: fingers apart zooms in.
+    static float lastPinchDist = 0.0f;
+    if (GetTouchPointCount() >= 2) {
+      Vector2 p0 = GetTouchPosition(0), p1 = GetTouchPosition(1);
+      float pd = std::sqrt((p1.x - p0.x) * (p1.x - p0.x) + (p1.y - p0.y) * (p1.y - p0.y));
+      if (lastPinchDist > 1.0f && pd > 1.0f) {
+        game.cam.dist = clampf(game.cam.dist * (lastPinchDist / pd), 6.0f, 48.0f);
+      }
+      lastPinchDist = pd;
+    } else {
+      lastPinchDist = 0.0f;
+    }
   }
   a.padAPrev = padA;
   a.padBPrev = padB;
