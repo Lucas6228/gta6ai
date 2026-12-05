@@ -5,10 +5,12 @@
 
     <application
         android:label="GTA6AI"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:hasCode="false"
         android:extractNativeLibs="true"
         android:allowBackup="true"
-        android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        android:theme="@style/GTA6Theme">
 
         <activity
             android:name="android.app.NativeActivity"

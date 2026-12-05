@@ -17,4 +17,10 @@ CMakeUserPresets.json
 /mobile/ios/build/
 /mobile/ios/dist/
 /mobile/ios/GTA6Web.xcodeproj/
+/mobile/ios/GTA6AI.xcodeproj/
 /mobile/ios/DerivedData/
+/vendor/
+/vendor-ios/
+
+# Android CMake scratch
+/mobile/android/.cxx/

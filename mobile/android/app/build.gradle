@@ -11,8 +11,8 @@ android {
         applicationId 'com.gta6ai.nativegame'
         minSdk 24
         targetSdk 34
-        versionCode 140000
-        versionName '1.4.0'
+        versionCode 150000
+        versionName '1.5.0'
 
         // NativeActivity finds the game in libmain.so, built by CMake below.
         ndk {
@@ -20,7 +20,7 @@ android {
         }
         externalNativeBuild {
             cmake {
-                // WebRTC is desktop-only in v1.4.0, so the Android build is
+                // WebRTC is desktop-only in v1.5.0, so the Android build is
                 // single-player and does not need libdatachannel/OpenSSL.
                 arguments '-DANDROID_STL=c++_static'
             }

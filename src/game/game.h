@@ -17,7 +17,8 @@ namespace g6 {
 
 constexpr float FOV = 55.0f * PI / 180.0f;
 constexpr float PLAYER_R = 0.55f;
-constexpr int VEH_COUNT = 16;
+constexpr int VEH_COUNT = 18;
+constexpr int WEAPON_COUNT = 8;
 
 // Occupant ids are network player ids. The host (and single-player) is 0,
 // guests get 1..7. NO_OCCUPANT means "seat empty".
@@ -42,6 +43,35 @@ struct VehicleDef {
 extern const VehicleDef VEHICLES[VEH_COUNT];
 
 int vehicleIndex(const char* id);
+
+// Radial weapon wheel order: melee first so the default slot is fists.
+enum WeaponId {
+  WEAPON_FISTS = 0,
+  WEAPON_BAT,
+  WEAPON_KNIFE,
+  WEAPON_PISTOL,
+  WEAPON_SMG,
+  WEAPON_SHOTGUN,
+  WEAPON_RIFLE,
+  WEAPON_MINIGUN,
+};
+
+struct WeaponDef {
+  const char* id;
+  const char* label;
+  bool melee;
+  float range;      // metres, melee only
+  float cooldown;   // seconds between shots/swings
+  int pellets;      // bullets per trigger pull
+  float spread;     // radians
+  float bulletSpeed;
+  int magSize;
+  float reloadTime;
+  bool automatic;
+  Col swatch;
+};
+
+extern const WeaponDef WEAPONS[WEAPON_COUNT];
 
 struct Cam {
   float yaw = 0.0f;
@@ -227,6 +257,13 @@ struct GameState {
   float copCrimeCooldown = 0.0f;
   bool moving = false;
   uint32_t copFocus = 0;
+
+  // Weapons: infinite reserve, finite magazines, radial wheel.
+  int weapon = WEAPON_FISTS;
+  int mag[WEAPON_COUNT] = {0, 0, 0, 0, 0, 0, 0, 0};
+  float reloadT = 0.0f;
+  bool wheelOpen = false;
+  int wheelHover = WEAPON_FISTS;
 };
 
 struct AntiState {
@@ -259,6 +296,14 @@ class Game {
   void shoot();
   void cycleRadio();
   void setAspect(float aspect);
+
+  // weapons
+  void setWeapon(int index);
+  void cycleWeapon(int dir);
+  void requestReload();
+  void setWeaponWheel(bool open);
+  void wheelAim(float dx, float dy);
+  bool weaponWheelOpen() const { return s.wheelOpen; }
 
   // chat / names
   void chatAdd(const std::string& name, const std::string& text, Col color);
@@ -313,6 +358,7 @@ class Game {
   // input state
   float moveX = 0.0f, moveZ = 0.0f;
   bool sprintHeld = false, shootHeld = false, handbrakeHeld = false;
+  bool shootPressed = false;  // one-frame trigger edge (semi-automatic weapons)
   bool jumpRequested = false;
   float bikeCalm = 0.0f;  // seconds since the last crash: no wipeout while this runs
   float wipeLock = 0.0f;  // seconds of full-lock, near-top-speed turning
@@ -340,6 +386,9 @@ class Game {
  private:
   void updateCamera(float dt);
   void updatePlayer(float dt);
+  void fireWeapon();
+  void meleeAttack(const WeaponDef& w, float sx, float sz, float dirx, float dirz);
+  void startReload();
   void updateTraffic(float dt);
   void updatePeds(float dt);
   void updateCops(float dt);

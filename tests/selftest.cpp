@@ -86,8 +86,12 @@ void testWorld() {
 }
 
 void testVehicles() {
-  const int expectedMph[VEH_COUNT] = {67, 89, 152, 215, 81, 76, 94, 87, 161, 300, 89, 152, 161, 89, 94, 161};
-  std::string ids[VEH_COUNT] = {"van", "sedan", "sport", "super", "hatch", "pickup", "suv", "taxi", "bike", "blackbird", "coupe", "muscle", "dirtbike", "police", "police_suv", "police_bike"};
+  const int expectedMph[VEH_COUNT] = {67, 89, 152, 215, 81, 76, 94, 87, 161, 300,
+                                      89, 152, 161, 89, 94, 161, 174, 89};
+  std::string ids[VEH_COUNT] = {"van", "sedan", "sport", "super", "hatch", "pickup",
+                                "suv", "taxi", "bike", "blackbird", "coupe", "muscle",
+                                "dirtbike", "police", "police_suv", "police_bike",
+                                "police_interceptor", "police_truck"};
   for (int i = 0; i < VEH_COUNT; i++) {
     int mph = (int)std::lround(VEHICLES[i].max * 2.23694f);
     std::string name = std::string("vehicle top speed ") + VEHICLES[i].id;
@@ -268,8 +272,45 @@ void prepareConfigDir() {
 #endif
 }
 
+void testWeapons() {
+  check("eight weapons are defined", WEAPON_COUNT == 8);
+  Game g;
+  check("fists are the default weapon", g.s.weapon == WEAPON_FISTS);
+  check("every weapon has a magazine or is melee",
+        WEAPONS[WEAPON_FISTS].melee && WEAPONS[WEAPON_KNIFE].melee &&
+            WEAPONS[WEAPON_PISTOL].magSize > 0 && WEAPONS[WEAPON_MINIGUN].magSize > 0);
+  check("pistol magazine starts full", g.s.mag[WEAPON_PISTOL] == WEAPONS[WEAPON_PISTOL].magSize);
+
+  g.setWeapon(WEAPON_PISTOL);
+  check("quick select changes weapon", g.s.weapon == WEAPON_PISTOL);
+  g.cycleWeapon(1);
+  check("cycle advances to the next slot", g.s.weapon == WEAPON_SMG);
+  g.cycleWeapon(-1);
+  check("cycle goes back", g.s.weapon == WEAPON_PISTOL);
+
+  g.s.mag[WEAPON_PISTOL] = 0;
+  g.requestReload();
+  check("reload starts when the magazine is empty", g.s.reloadT > 0.0f);
+  for (int i = 0; i < 120; i++) g.update(1.0f / 60.0f);
+  check("reload refills the magazine", g.s.mag[WEAPON_PISTOL] == WEAPONS[WEAPON_PISTOL].magSize);
+
+  g.setWeaponWheel(true);
+  check("weapon wheel opens", g.weaponWheelOpen());
+  g.wheelAim(0.0f, -100.0f);
+  check("aiming up selects the first slot", g.s.wheelHover == WEAPON_FISTS);
+  g.wheelAim(100.0f, 0.0f);
+  check("aiming right selects a different slot", g.s.wheelHover != WEAPON_FISTS);
+  g.setWeaponWheel(false);
+  check("closing the wheel selects the hovered slot", g.s.weapon == WEAPON_KNIFE);
+
+  check("shotgun fires pellets", WEAPONS[WEAPON_SHOTGUN].pellets > 1);
+  check("smg and minigun are automatic",
+        WEAPONS[WEAPON_SMG].automatic && WEAPONS[WEAPON_MINIGUN].automatic);
+  check("pistol is semi-automatic", !WEAPONS[WEAPON_PISTOL].automatic);
+}
+
 void testVersion() {
-  check("game version is 1.4.0", std::string(GAME_VERSION) == "1.4.0");
+  check("game version is 1.5.0", std::string(GAME_VERSION) == "1.5.0");
   check("current build speaks the latest protocol", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));
@@ -424,6 +465,7 @@ int main() {
   testSerialisation();
   testStats();
   testGame();
+  testWeapons();
   testVersion();
   testMoneyCarriesOver();
   testMap();

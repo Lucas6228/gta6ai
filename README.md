@@ -23,8 +23,10 @@ This is an independent hobby prototype, not a finished commercial game or a recr
 - Keyboard, mouse, game-controller, and touch input.
 - Internet co-op for up to eight players using five-character room codes and direct WebRTC connections.
 - Cars left on the street stay in the world and remain visible to every player in the room.
+- Eight weapons on a radial wheel: fists, bat, knife, pistol, SMG, shotgun, rifle, and minigun, with magazines, reloading, and melee.
+- A cached full-city map on the minimap and the full-screen map, plus five police vehicles including an interceptor and a truck.
 - CMake builds and GitHub Actions packages for Windows, Linux, and macOS.
-- Native Android sideload APK, plus an unsigned iOS sideload IPA wrapper for the browser edition.
+- Native Android sideload APK and a native C++/raylib unsigned iOS sideload IPA (no web wrapper).
 
 ## Requirements
 
@@ -92,7 +94,7 @@ The GitHub Actions workflow builds an `arm64` macOS binary. Intel Macs can build
 
 ### Android (sideload APK)
 
-The Android build is a native raylib game, not a web wrapper. It targets Android 7.0 (API 24) and newer and uses the Android OpenGL ES 2 backend. Multiplayer is desktop-only in v1.4.0, so the Android package is single-player.
+The Android build is a native raylib game, not a web wrapper. It targets Android 7.0 (API 24) and newer and uses the Android OpenGL ES 2 backend. Multiplayer is desktop-only in v1.5.0, so the Android package is single-player.
 
 Open `mobile/android` in Android Studio and build the `app` module, or use Gradle directly:
 
@@ -105,27 +107,28 @@ The installable APK is `mobile/android/app/build/outputs/apk/release/app-release
 
 The Android CMake project downloads raylib 5.5 on its first configure, so the first build needs Internet access.
 
-### iOS (unsigned sideload IPA)
+### iOS (unsigned sideload IPA, native raylib)
 
-raylib 5.5 does not ship a native iOS platform backend. Rather than pretending otherwise, the iOS target is a small WKWebView wrapper around the original browser game (`3d.html`), bundled as `mobile/ios/GTA6Web/Resources/game.html`. It is still an installable iOS app and supports the same touch controls as the browser edition, including its WebRTC multiplayer.
+The iOS target is the real native C++/raylib game, not a web wrapper. `mobile/ios/` contains a small UIKit + OpenGL ES 3 platform layer (`KitBridge.m`, `rcore_ios.c`) adapted from the MIT-licensed [`binRick/raylib-ship-kit`](https://github.com/binRick/raylib-ship-kit), plus a GameController bridge. It builds raylib 6.2 for iOS and exports `game_init` / `game_step` / `game_shutdown` from `src/main.cpp`, so the same simulation, renderer, HUD, weapons, map, and touch controls run on iPhone and iPad.
 
-The wrapper is intentionally unsigned; AltStore, Sideloadly, or a developer account signs it on install. Build it on macOS:
+The IPA is intentionally unsigned; AltStore, Sideloadly, TrollStore, or a developer account signs it on install. Build it on macOS with Xcode 15 or newer:
 
 ```sh
 brew install xcodegen
+bash mobile/ios/build-raylib.sh device   # downloads and patches raylib 6.2, builds vendor-ios/lib-iphoneos/libraylib.a
 cd mobile/ios
 xcodegen generate
-xcodebuild -project GTA6Web.xcodeproj -scheme GTA6Web \
+xcodebuild -project GTA6AI.xcodeproj -scheme GTA6AI \
   -configuration Release -sdk iphoneos \
   -destination "generic/platform=iOS" \
   -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO build
 mkdir -p dist/Payload
-cp -R build/Build/Products/Release-iphoneos/GTA6Web.app dist/Payload/
-cd dist && zip -qry gta6ai-ios-1.4.0-unsigned.ipa Payload
+cp -R build/Build/Products/Release-iphoneos/GTA6AI.app dist/Payload/
+cd dist && zip -qry gta6ai-ios-1.5.0-unsigned.ipa Payload
 ```
 
-A native iOS port would need a community raylib iOS backend or an SDL2 port; it is not included in v1.4.0.
+The app icon comes from `mobile/icon-source.jpg`; `tools/make-icons.ps1` fills its white corners, then writes the Android mipmaps, the iOS `Assets.xcassets` catalog, and the 1024 px source icon. Multiplayer is disabled in the iOS build; the single-player game is complete.
 
 ### Build without online multiplayer
 
@@ -142,20 +145,26 @@ cmake --build build-offline --config Release --parallel 2
 | --- | --- | --- |
 | Move or steer | WASD or arrow keys | Left stick |
 | Look | Mouse | Right stick |
-| Shoot | Left mouse button | Right trigger |
+| Use weapon | Left mouse button | Right trigger |
+| Weapon wheel | Hold Tab, aim, release | Hold LB, aim with right stick, release |
+| Quick-select weapon | 1 to 8 | D-pad left / right |
+| Reload | F | — |
 | Enter or leave a vehicle | E | A |
 | Sprint | Shift | B or left trigger |
 | Handbrake | Space | B or left trigger while driving |
 | Change radio station | R | Y |
 | Open chat | T | X |
+| Open the full city map | N | Back / View |
 | Open online panel | M | — |
-| Pause | P | — |
+| Pause | P | Start / Menu |
 | Help | F1 | — |
 | Release mouse or close a menu | Esc | — |
 
 Connect a controller before launch or while the game is running. The on-screen lobby also shows the available online actions.
 
 Cars have a driver seat and a passenger seat. Press **E** next to an empty car to drive, or next to a car another player is driving to ride along. If the driver gets out, the passenger becomes the driver, and a car with nobody left in it stays parked on the street for everyone.
+
+On phones and tablets the virtual controls fill the screen edge to edge. The left thumbstick moves, the right side of the screen looks, and the owned buttons are FIRE, CAR, RUN, RADIO, CHAT, WPN (hold and drag for the weapon wheel), and MAP. A look or stick drag can never trigger FIRE, because each finger owns exactly one control.
 
 ## Play online
 
@@ -165,7 +174,7 @@ Cars have a driver seat and a passenger seat. Press **E** next to an empty car t
 
 The host can also start with `gta6.exe --host` (or `./gta6 --host`). The host must keep the game open for the room to remain available. No dedicated game server is included. If a router, carrier-grade NAT, or firewall prevents a direct WebRTC connection, configure the same TURN service on each player with `GTA6_TURN_URL`, `GTA6_TURN_USERNAME`, and `GTA6_TURN_PASSWORD`. The project does not provide TURN service or credentials.
 
-All players must run the same game and network protocol version. v1.4.0 bumps the protocol so that occupancy and persistent parked cars are synchronised correctly; older builds are refused during the handshake.
+All players must run the same game and network protocol version. v1.5.0 bumps the protocol to 8 because the vehicle table gained the police interceptor and police truck and the weapon set changed; older builds are refused during the handshake.
 
 ## Project layout
 
@@ -176,12 +185,24 @@ All players must run the same game and network protocol version. v1.4.0 bumps th
 - `tests/` — deterministic game self-check and optional peer-connection smoke program.
 - `cmake/` — build helpers for less-common Windows toolchain paths.
 - `mobile/android/` — Gradle + CMake native Android project.
-- `mobile/ios/` — XcodeGen WKWebView sideload project bundling the browser game.
+- `mobile/ios/` — native C++/raylib iOS project: UIKit + GLES3 bridge, GameController support, XcodeGen spec, and the raylib 6.2 build scripts.
+- `tools/make-icons.ps1` — fills the icon source's corners and regenerates the Android mipmaps, the iOS asset catalog, and the preview PNGs.
 - `.github/workflows/build.yml` — Windows, Linux, and macOS builds and CI checks.
-- `.github/workflows/mobile.yml` — Android APK and unsigned iOS IPA packaging.
+- `.github/workflows/mobile.yml` — Android APK and unsigned native iOS IPA packaging.
 
 The normal CI run compiles the game and runs the self-check. To build the optional Internet connection smoke program, add `-DGTA6_BUILD_P2P_SMOKE_TEST=ON` when configuring; run it only where outbound Internet access is available.
 
 ## GitHub Pages and downloads
 
-GitHub Pages serves the original HTML version from the root of the `WEB` branch. The native C++ source and build workflow live on `main`; a native executable cannot run as a GitHub Pages webpage. Successful non-PR workflow runs upload per-platform build artifacts under the Actions tab, and GitHub packages each artifact as a zip. Tagged builds also produce `gta6ai-android-1.4.0.apk` and `gta6ai-ios-1.4.0-unsigned.ipa` through the mobile workflow.
+GitHub Pages serves the original HTML version from the root of the `WEB` branch. The native C++ source and build workflow live on `main`; a native executable cannot run as a GitHub Pages webpage. Successful non-PR workflow runs upload per-platform build artifacts under the Actions tab, and GitHub packages each artifact as a zip. Tagged builds also produce `gta6ai-android-1.5.0.apk` and `gta6ai-ios-1.5.0-unsigned.ipa` through the mobile workflow.
+
+## What changed in 1.5.0
+
+- iOS is now the native C++/raylib game (UIKit + OpenGL ES 3, raylib 6.2) instead of a WKWebView wrapper.
+- Eight-slot weapon wheel with melee, magazines, auto-reload, quick-select, and reload; the wheel pauses firing while it is open.
+- Mobile controls were rebuilt with per-finger ownership, so moving or looking never fires a weapon, and the cluster scales with the screen.
+- True edge-to-edge fullscreen on Android, with the game drawing under the notch and system bars.
+- Full-controller support on Windows, Linux, macOS, Android, iOS, and the web build.
+- A cached full-city map for both the minimap and the full-screen map, with no extra resident chunks.
+- More traffic variety: five police vehicles (cruiser, SUV, bike, interceptor, truck) with weighted spawning.
+- All cars and bikes are two-seaters, and the app has a generated purple icon on Android and iOS.

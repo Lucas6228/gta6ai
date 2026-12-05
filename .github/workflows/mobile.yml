@@ -41,16 +41,16 @@ jobs:
         run: |
           mkdir -p dist
           cp mobile/android/app/build/outputs/apk/release/app-release.apk \
-             dist/gta6ai-android-1.4.0.apk
+             dist/gta6ai-android-1.5.0.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: gta6ai-android-1.4.0
-          path: dist/gta6ai-android-1.4.0.apk
+          name: gta6ai-android-1.5.0
+          path: dist/gta6ai-android-1.5.0.apk
           if-no-files-found: error
 
   ios:
-    name: iOS unsigned IPA
+    name: iOS unsigned IPA (native raylib)
     # Intel runners have far less queue pressure than the arm64 macOS pool,
     # which was cancelling queued jobs ("not acquired by Runner ... hosted").
     runs-on: macos-15-intel
@@ -60,16 +60,19 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Build raylib 6.2 for iOS
+        run: bash mobile/ios/build-raylib.sh device
+
       - name: Generate Xcode project
         working-directory: mobile/ios
         run: xcodegen generate
 
-      - name: Build unsigned app
+      - name: Build unsigned native app
         working-directory: mobile/ios
         run: |
           xcodebuild \
-            -project GTA6Web.xcodeproj \
-            -scheme GTA6Web \
+            -project GTA6AI.xcodeproj \
+            -scheme GTA6AI \
             -configuration Release \
             -sdk iphoneos \
             -destination "generic/platform=iOS" \
@@ -82,14 +85,14 @@ jobs:
         working-directory: mobile/ios
         run: |
           mkdir -p dist/Payload
-          cp -R build/Build/Products/Release-iphoneos/GTA6Web.app dist/Payload/
+          cp -R build/Build/Products/Release-iphoneos/GTA6AI.app dist/Payload/
           cd dist
-          zip -qry gta6ai-ios-1.4.0-unsigned.ipa Payload
+          zip -qry gta6ai-ios-1.5.0-unsigned.ipa Payload
 
       - uses: actions/upload-artifact@v4
         with:
-          name: gta6ai-ios-1.4.0-unsigned
-          path: mobile/ios/dist/gta6ai-ios-1.4.0-unsigned.ipa
+          name: gta6ai-ios-1.5.0-unsigned
+          path: mobile/ios/dist/gta6ai-ios-1.5.0-unsigned.ipa
           if-no-files-found: error
 
   release:
@@ -108,18 +111,21 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
+          prerelease: true
+          make_latest: false
           files: |
-            dist/gta6ai-android-1.4.0.apk
-            dist/gta6ai-ios-1.4.0-unsigned.ipa
+            dist/gta6ai-android-1.5.0.apk
+            dist/gta6ai-ios-1.5.0-unsigned.ipa
           body: |
-            ## v1.4.0 mobile sideload builds
+            ## v1.5.0 mobile sideload builds
 
-            - **Android:** `gta6ai-android-1.4.0.apk` (arm64-v8a + armeabi-v7a, Android 7.0+)
-              - Install with `adb install gta6ai-android-1.4.0.apk` or by opening the file on the device.
+            - **Android:** `gta6ai-android-1.5.0.apk` (arm64-v8a + armeabi-v7a, Android 7.0+)
+              - Install with `adb install gta6ai-android-1.5.0.apk` or by opening the file on the device.
               - Debug-signed, so enable "install unknown apps" for your file manager/browser.
-            - **iOS (sideload only, unsigned):** `gta6ai-ios-1.4.0-unsigned.ipa`
-              - Sideload with AltStore, Sideloadly, or TrollStore (iOS 14+).
-              - The game itself is unchanged `gta6/3d.html`, bundled in a WKWebView.
+            - **iOS (sideload only, unsigned):** `gta6ai-ios-1.5.0-unsigned.ipa`
+              - The native C++/raylib game compiled for iPhone and iPad, not a web wrapper.
+              - Sideload with AltStore, Sideloadly, or TrollStore (iOS 16+).
+              - Multiplayer is disabled in the iOS build; the single-player game is complete.
 
-            Desktop builds for Windows, Linux, and macOS are attached to the `Build native game` workflow run for this tag.
+            Desktop builds for Windows, Linux, and macOS are attached to this release by the `Build native game` workflow.
           generate_release_notes: true

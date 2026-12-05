@@ -1,41 +1,89 @@
-name: GTA6Web
+# Generated into mobile/ios/GTA6AI.xcodeproj by xcodegen.
+# Paths are relative to mobile/ios/. Run install-raylib-ios.sh and
+# build-raylib.sh first so ../../vendor-ios/lib-iphoneos/libraylib.a exists.
+name: GTA6AI
 options:
-  bundleIdPrefix: com.gta6ai
   deploymentTarget:
-    iOS: "15.0"
+    iOS: "16.0"
+  defaultConfig: Release
   createIntermediateGroups: true
+
 settings:
   base:
-    MARKETING_VERSION: "1.4.0"
-    CURRENT_PROJECT_VERSION: "140000"
-    SWIFT_VERSION: "5.0"
-    CODE_SIGNING_ALLOWED: NO
-    CODE_SIGNING_REQUIRED: NO
+    SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ARCHS: arm64
+    EXCLUDED_ARCHS: x86_64
+    ONLY_ACTIVE_ARCH: YES
+    OTHER_CFLAGS: >-
+      -DPLATFORM_IOS
+      -DGRAPHICS_API_OPENGL_ES3
+      -DGL_SILENCE_DEPRECATION
+      -DGTA6_IOS=1
+      -DGTA6_ENABLE_NETWORK=0
+      -Wno-deprecated-declarations
+      -include $(SRCROOT)/raylib_ios_glcompat.h
+    OTHER_CPLUSPLUSFLAGS: >-
+      -DPLATFORM_IOS
+      -DGRAPHICS_API_OPENGL_ES3
+      -DGL_SILENCE_DEPRECATION
+      -DGTA6_IOS=1
+      -DGTA6_ENABLE_NETWORK=0
+      -Wno-deprecated-declarations
+      -include $(SRCROOT)/raylib_ios_glcompat.h
+    HEADER_SEARCH_PATHS:
+      - $(SRCROOT)/../../vendor-ios/include
+      - $(SRCROOT)/../../src
+      - $(SRCROOT)
+    GCC_OPTIMIZATION_LEVEL: "s"
+    CLANG_CXX_LANGUAGE_STANDARD: "c++17"
+    CLANG_CXX_LIBRARY: "libc++"
+
 targets:
-  GTA6Web:
+  GTA6AI:
     type: application
     platform: iOS
-    sources:
-      - path: GTA6Web
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.gta6ai.webgame
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: GTA6AI
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: NO
-        INFOPLIST_KEY_UIStatusBarHidden: YES
-        INFOPLIST_KEY_UIRequiresFullScreen: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        TARGETED_DEVICE_FAMILY: "1,2"
-        ENABLE_BITCODE: NO
-schemes:
-  GTA6Web:
-    build:
-      targets:
-        GTA6Web: all
-    run:
-      config: Release
-    archive:
-      config: Release
+        PRODUCT_NAME: GTA6AI
+        PRODUCT_BUNDLE_IDENTIFIER: com.gta6ai.nativegame
+        APP_DISPLAY_NAME: GTA6AI
+        APP_CATEGORY: public.app-category.games
+        MARKETING_VERSION: "1.5.0"
+        CURRENT_PROJECT_VERSION: "150000"
+        INFOPLIST_FILE: $(SRCROOT)/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CLANG_ENABLE_OBJC_ARC: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        LIBRARY_SEARCH_PATHS:
+          - $(SRCROOT)/../../vendor-ios/lib$(EFFECTIVE_PLATFORM_NAME)
+        OTHER_LDFLAGS:
+          - -lraylib
+          - -framework OpenGLES
+          - -framework UIKit
+          - -framework QuartzCore
+          - -framework AVFoundation
+          - -framework AudioToolbox
+          - -framework CoreAudio
+          - -framework CoreVideo
+          - -framework CoreGraphics
+          - -framework Foundation
+          - -framework GameController
+    sources:
+      - path: KitBridge.h
+      - path: KitBridge.m
+      - path: raylib_ios_glcompat.h
+      - path: ../../src
+        includes:
+          - "*.c"
+          - "*.cpp"
+          - "*.h"
+          - "**/*.c"
+          - "**/*.cpp"
+          - "**/*.h"
+      - path: Assets.xcassets

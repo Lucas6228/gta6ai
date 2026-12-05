@@ -108,6 +108,21 @@ const VehicleDef VEHICLES[VEH_COUNT] = {
      1.75f, 0.80f, 2.40f, 9.0f, 14.0f, 0, false, {0.92f, 0.93f, 0.95f}, true, {0.20f, 0.30f, 0.60f}},
     {"police_bike", "POLICE BIKE", 72.0f, 8.0f, 42.0f, 86.0f, 3.3f, 74.0f, 0.80f, 0.50f, 0.70f, 2.6f,
      0.0f, 0.0f, 0.0f, 16.0f, 26.0f, 0, true, {0.92f, 0.93f, 0.95f}, true, {0.20f, 0.30f, 0.60f}},
+    {"police_interceptor", "POLICE INTERCEPTOR", 78.0f, 14.0f, 38.0f, 88.0f, 3.0f, 88.0f, 1.80f, 2.02f, 0.62f, 4.3f,
+     1.60f, 0.50f, 1.90f, 16.0f, 24.0f, 0, false, {0.94f, 0.95f, 0.97f}, true, {0.12f, 0.18f, 0.42f}},
+    {"police_truck", "POLICE RIOT", 40.0f, 10.0f, 16.0f, 40.0f, 2.0f, 48.0f, 2.35f, 2.20f, 1.20f, 5.8f,
+     1.90f, 0.95f, 2.20f, 8.0f, 13.0f, 0, false, {0.92f, 0.93f, 0.95f}, true, {0.16f, 0.22f, 0.48f}},
+};
+
+const WeaponDef WEAPONS[WEAPON_COUNT] = {
+    {"fists", "FISTS", true, 2.4f, 0.42f, 0, 0.0f, 0.0f, 0, 0.0f, false, {0.92f, 0.74f, 0.52f}},
+    {"bat", "BAT", true, 3.1f, 0.55f, 0, 0.0f, 0.0f, 0, 0.0f, false, {0.62f, 0.40f, 0.20f}},
+    {"knife", "KNIFE", true, 2.1f, 0.36f, 0, 0.0f, 0.0f, 0, 0.0f, false, {0.78f, 0.82f, 0.88f}},
+    {"pistol", "PISTOL", false, 0.0f, 0.27f, 1, 0.012f, 150.0f, 12, 1.15f, false, {0.72f, 0.74f, 0.78f}},
+    {"smg", "SMG", false, 0.0f, 0.075f, 1, 0.045f, 160.0f, 30, 1.45f, true, {0.28f, 0.30f, 0.34f}},
+    {"shotgun", "SHOTGUN", false, 0.0f, 0.82f, 8, 0.16f, 130.0f, 6, 1.75f, false, {0.48f, 0.30f, 0.18f}},
+    {"rifle", "RIFLE", false, 0.0f, 0.42f, 1, 0.008f, 230.0f, 10, 1.55f, false, {0.24f, 0.34f, 0.22f}},
+    {"minigun", "MINIGUN", false, 0.0f, 0.045f, 1, 0.085f, 175.0f, 120, 2.40f, true, {0.34f, 0.36f, 0.40f}},
 };
 
 int vehicleIndex(const char* id) {
@@ -156,6 +171,9 @@ void Game::resetWorld() {
   s.player = Player{};
   s.car = PlayerCar{};
   s.bustedText = "BUSTED";
+  s.weapon = WEAPON_FISTS;
+  s.wheelHover = WEAPON_FISTS;
+  for (int i = 0; i < WEAPON_COUNT; i++) s.mag[i] = WEAPONS[i].magSize;
   cam.yaw = 0.0f;
   cam.pitch = 0.42f;
   cam.dist = 22.0f;
@@ -193,8 +211,59 @@ void Game::setMove(float x, float z) {
   moveX = clampf(x, -1.0f, 1.0f);
   moveZ = clampf(z, -1.0f, 1.0f);
 }
-void Game::setShoot(bool held) { shootHeld = held; }
+void Game::setShoot(bool held) {
+  if (held && !shootHeld) shootPressed = true;
+  shootHeld = held;
+}
 void Game::setSprint(bool held) { sprintHeld = held; }
+
+void Game::setWeapon(int index) {
+  if (index < 0 || index >= WEAPON_COUNT) return;
+  int before = s.weapon;
+  s.weapon = index;
+  s.wheelHover = index;
+  s.reloadT = 0.0f;
+  s.shootCooldown = std::max(s.shootCooldown, 0.05f);
+  if (before != index) flash(WEAPONS[index].label);
+}
+
+void Game::cycleWeapon(int dir) {
+  if (dir == 0) return;
+  int next = (s.weapon + (dir > 0 ? 1 : -1)) % WEAPON_COUNT;
+  if (next < 0) next += WEAPON_COUNT;
+  setWeapon(next);
+}
+
+void Game::startReload() {
+  const WeaponDef& w = WEAPONS[clampi(s.weapon, 0, WEAPON_COUNT - 1)];
+  if (w.melee || s.reloadT > 0.0f) return;
+  if (s.mag[s.weapon] >= w.magSize) return;
+  s.reloadT = w.reloadTime;
+  flash(std::string("RELOADING ") + w.label);
+}
+
+void Game::requestReload() { startReload(); }
+
+void Game::setWeaponWheel(bool open) {
+  if (open == s.wheelOpen) return;
+  s.wheelOpen = open;
+  if (open) {
+    s.wheelHover = s.weapon;
+    shootPressed = false;
+  } else {
+    setWeapon(s.wheelHover);
+  }
+}
+
+void Game::wheelAim(float dx, float dy) {
+  if (!s.wheelOpen) return;
+  if (std::abs(dx) < 12.0f && std::abs(dy) < 12.0f) return;
+  float angle = std::atan2(dy, dx);  // screen space: +y is down
+  float slice = TAU / (float)WEAPON_COUNT;
+  int idx = (int)std::lround((angle + PI * 0.5f) / slice);
+  idx = ((idx % WEAPON_COUNT) + WEAPON_COUNT) % WEAPON_COUNT;
+  s.wheelHover = idx;
+}
 void Game::setHandbrake(bool held) { handbrakeHeld = held; }
 void Game::setAspect(float aspect) {
   if (aspect > 0.01f && std::isfinite(aspect)) cam.aspect = aspect;
@@ -302,7 +371,19 @@ void Game::update(float dt) {
   s.msgT = std::max(0.0f, s.msgT - dt);
   s.hintT += dt;
 
-  if (shootHeld) shoot();
+  if (s.reloadT > 0.0f) {
+    s.reloadT -= dt;
+    if (s.reloadT <= 0.0f) {
+      s.reloadT = 0.0f;
+      s.mag[s.weapon] = WEAPONS[clampi(s.weapon, 0, WEAPON_COUNT - 1)].magSize;
+    }
+  }
+  if (!s.wheelOpen) {
+    const WeaponDef& w = WEAPONS[clampi(s.weapon, 0, WEAPON_COUNT - 1)];
+    bool want = w.automatic ? shootHeld : shootPressed;
+    if (want) shoot();
+  }
+  shootPressed = false;
 
   bool syncedWorld = net.guest() && netWorldReady;
   if (syncedWorld) {
@@ -584,8 +665,11 @@ void Game::toggleCar() {
 }
 
 void Game::shoot() {
-  if (s.busted > 0.0f || s.shootCooldown > 0.0f) return;
-  s.shootCooldown = 0.13f;
+  if (s.busted > 0.0f || s.wheelOpen) return;
+  if (s.reloadT > 0.0f) return;  // weapon busy
+  if (s.shootCooldown > 0.0f) return;
+
+  const WeaponDef& w = WEAPONS[clampi(s.weapon, 0, WEAPON_COUNT - 1)];
 
   float sx = s.inCar ? s.car.x : s.player.x;
   float sz = s.inCar ? s.car.z : s.player.z;
@@ -606,29 +690,115 @@ void Game::shoot() {
   dirx /= l;
   dirz /= l;
 
+  if (w.melee) {
+    s.shootCooldown = w.cooldown;
+    meleeAttack(w, sx, sz, dirx, dirz);
+    return;
+  }
+
+  if (s.mag[s.weapon] <= 0) {
+    startReload();
+    return;
+  }
+
+  s.shootCooldown = w.cooldown;
+  s.mag[s.weapon]--;
+
   float ox = sx + dirx * 1.6f;
   float oz = sz + dirz * 1.6f;
-  Bullet b;
-  b.x = ox;
-  b.y = 1.15f;
-  b.z = oz;
-  b.vx = dirx * 140.0f;
-  b.vz = dirz * 140.0f;
-  b.life = 0.9f;
-  s.bullets.push_back(b);
-  addParts(ox, 1.15f, oz, 1.0f, 0.85f, 0.45f, 3, 12.0f, 0.2f);
+  for (int pellet = 0; pellet < std::max(1, w.pellets); pellet++) {
+    float spread = w.spread * (w.pellets > 1 ? randf(-1.0f, 1.0f) : randf(-0.35f, 0.35f));
+    float ca = std::cos(spread), sa = std::sin(spread);
+    float bx = dirx * ca - dirz * sa;
+    float bz = dirx * sa + dirz * ca;
+    Bullet b;
+    b.x = ox;
+    b.y = 1.15f;
+    b.z = oz;
+    b.vx = bx * w.bulletSpeed;
+    b.vz = bz * w.bulletSpeed;
+    b.life = 0.9f;
+    s.bullets.push_back(b);
+  }
+  addParts(ox, 1.15f, oz, 1.0f, 0.85f, 0.45f, w.melee ? 2 : 3, 12.0f, 0.2f);
+
+  if (s.mag[s.weapon] <= 0) startReload();
 
   if (net.online()) {
-    ByteWriter w;
-    w.u8('f');
-    w.u32(0);
-    w.f32(ox);
-    w.f32(oz);
-    w.f32(dirx);
-    w.f32(dirz);
-    if (net.hosting()) net.broadcast(w.data().data(), w.size());
-    else net.sendToHost(w.data().data(), w.size());
+    ByteWriter msg;
+    msg.u8('f');
+    msg.u32(0);
+    msg.f32(ox);
+    msg.f32(oz);
+    msg.f32(dirx);
+    msg.f32(dirz);
+    if (net.hosting()) net.broadcast(msg.data().data(), msg.size());
+    else net.sendToHost(msg.data().data(), msg.size());
   }
+}
+
+void Game::meleeAttack(const WeaponDef& w, float sx, float sz, float dirx, float dirz) {
+  float reach = w.range;
+  float best = reach * reach;
+  Ped* hitPed = nullptr;
+  size_t hitCop = (size_t)-1;
+  for (Ped& p : s.peds) {
+    if (p.dead) continue;
+    float dx = p.x - sx, dz = p.z - sz;
+    float d2 = dx * dx + dz * dz;
+    if (d2 > best) continue;
+    float len = std::sqrt(d2);
+    if (len > 0.35f && (dx * dirx + dz * dirz) / len < 0.10f) continue;
+    best = d2;
+    hitPed = &p;
+  }
+  for (size_t i = 0; i < s.cops.size(); i++) {
+    const Cop& c = s.cops[i];
+    float dx = c.x - sx, dz = c.z - sz;
+    float d2 = dx * dx + dz * dz;
+    if (d2 > best) continue;
+    float len = std::sqrt(d2);
+    if (len > 0.35f && (dx * dirx + dz * dirz) / len < 0.10f) continue;
+    best = d2;
+    hitPed = nullptr;
+    hitCop = i;
+  }
+
+  if (hitPed) {
+    // Fists knock a ped down; blades and the bat finish the job.
+    if (w.id[0] == 'f') {
+      hitPed->dead = true;
+      spawnRagdoll(hitPed->x, hitPed->z, hitPed->dir, hitPed->shirt, hitPed->skin, 5.0f);
+      addBlood(hitPed->x, hitPed->z);
+      addParts(hitPed->x, 1.05f, hitPed->z, 0.95f, 0.85f, 0.75f, 7, 7.0f, 0.35f);
+      crime(1);
+      s.score += 5.0;
+    } else {
+      killPed(*hitPed);
+      s.score += 15.0;
+    }
+    return;
+  }
+  if (hitCop != (size_t)-1) {
+    Cop& c = s.cops[hitCop];
+    const float cx = c.x, cz = c.z;
+    if (c.net && net.guest()) {
+      ByteWriter msg;
+      msg.u8('k');
+      msg.u32(0);
+      msg.u32(c.id);
+      net.sendToHost(msg.data().data(), msg.size());
+    }
+    s.cops.erase(s.cops.begin() + (long)hitCop);
+    addParts(cx, 1.1f, cz, 1.0f, 0.45f, 0.15f, 10, 10.0f, 0.45f);
+    crime(2);
+    s.score += 120.0;
+    return;
+  }
+
+  // Whiff: a little dust at arm's length so the swing reads on screen.
+  addParts(sx + dirx * reach * 0.7f, 1.0f, sz + dirz * reach * 0.7f,
+           0.82f, 0.80f, 0.74f, 2, 4.0f, 0.18f);
 }
 
 void Game::cycleRadio() {
@@ -1427,7 +1597,13 @@ void Game::spawnCop(const RemotePlayer* target, bool hasTarget, uint32_t targetI
     bz = std::round((pz + std::sin(a) * rr) / CELL) * CELL;
   }
   Cop c;
-  c.veh = vehicleIndex(randi(0, 3) == 0 ? "police_suv" : "police");
+  int roll = randi(0, 99);
+  const char* copVehicle = "police";
+  if (roll < 18) copVehicle = "police_suv";
+  else if (roll < 34) copVehicle = "police_bike";
+  else if (roll < 52) copVehicle = "police_interceptor";
+  else if (roll < 62) copVehicle = "police_truck";
+  c.veh = vehicleIndex(copVehicle);
   c.id = nextEntId++;
   if (nextEntId == 0) nextEntId = 1;
   c.target = targetId;

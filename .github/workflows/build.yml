@@ -2,11 +2,13 @@ name: Build native game
 
 "on":
   push:
+    branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -19,12 +21,15 @@ jobs:
           - os: windows-latest
             artifact: gta6-windows-x64
             binary: build/Release/gta6.exe
+            release_name: gta6-windows-x64.exe
           - os: ubuntu-24.04
             artifact: gta6-linux-x64
             binary: build/gta6
+            release_name: gta6-linux-x64
           - os: macos-latest
             artifact: gta6-macos-arm64
             binary: build/gta6
+            release_name: gta6-macos-arm64
 
     steps:
       - uses: actions/checkout@v4
@@ -75,3 +80,17 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.binary }}
           if-no-files-found: error
+
+      - name: Stage release binary
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "${{ matrix.binary }}" "dist/${{ matrix.release_name }}"
+
+      - name: Attach desktop build to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: true
+          files: dist/${{ matrix.release_name }}

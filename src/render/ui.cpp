@@ -252,6 +252,97 @@ void UI::drawChatInput(Game& game, UiState& st) {
   (void)game;
 }
 
+namespace {
+
+constexpr int MAP_TEX_SIZE = 1024;
+constexpr float MAP_WORLD_SIZE = MAP_HALF_SIZE * 2.0f;
+
+Color mapBuildingColor(int cx, int cz) {
+  unsigned int h = (unsigned int)(cx * 73856093) ^ (unsigned int)(cz * 19349663);
+  int tint = (int)(h % 26u);
+  return Color{(unsigned char)(88 + tint), (unsigned char)(96 + tint),
+               (unsigned char)(105 + tint), 255};
+}
+
+}  // namespace
+
+void UI::ensureMapTexture(Game& game) {
+  if (mapTexReady_ && mapTexSeed_ == game.world.seed()) return;
+  if (!mapTexReady_) {
+    mapTex_ = LoadRenderTexture(MAP_TEX_SIZE, MAP_TEX_SIZE);
+    if (mapTex_.texture.id == 0) return;
+    SetTextureFilter(mapTex_.texture, TEXTURE_FILTER_BILINEAR);
+    mapTexReady_ = true;
+  }
+  mapTexSeed_ = game.world.seed();
+
+  const float scale = (float)MAP_TEX_SIZE / MAP_WORLD_SIZE;
+  auto px = [&](float wx) { return (wx + MAP_HALF_SIZE) * scale; };
+  auto pz = [&](float wz) { return (wz + MAP_HALF_SIZE) * scale; };
+
+  BeginTextureMode(mapTex_);
+  ClearBackground(Color{13, 34, 48, 255});                      // ocean
+  DrawRectangle(0, 0, MAP_TEX_SIZE, MAP_TEX_SIZE, Color{32, 37, 43, 255});  // land
+
+  // Road grid: every city cell boundary is a road, exactly as in the world.
+  const float roadPx = std::max(2.0f, ROAD * scale);
+  for (int k = -40; k <= 40; k++) {
+    float x = px((float)k * CELL);
+    float z = pz((float)k * CELL);
+    DrawRectangle((int)(x - roadPx * 0.5f), 0, (int)roadPx, MAP_TEX_SIZE,
+                  Color{49, 55, 63, 255});
+    DrawRectangle(0, (int)(z - roadPx * 0.5f), MAP_TEX_SIZE, (int)roadPx,
+                  Color{49, 55, 63, 255});
+  }
+  for (int k = -40; k <= 40; k++) {
+    float x = px((float)k * CELL + CELL * 0.5f);
+    float z = pz((float)k * CELL + CELL * 0.5f);
+    DrawRectangle((int)(x - 0.7f), 0, 2, MAP_TEX_SIZE, Color{72, 78, 86, 140});
+    DrawRectangle(0, (int)(z - 0.7f), MAP_TEX_SIZE, 2, Color{72, 78, 86, 140});
+  }
+
+  // Build from a throwaway World so all 400 chunks do not stay resident (and
+  // do not leak into the renderer's streaming mesh set). Generation is
+  // deterministic from the seed, so this matches the live city exactly.
+  World mapWorld;
+  mapWorld.setSeed(game.world.seed());
+  for (int cx = -MAP_HALF_CHUNKS; cx < MAP_HALF_CHUNKS; cx++) {
+    for (int cz = -MAP_HALF_CHUNKS; cz < MAP_HALF_CHUNKS; cz++) {
+      Chunk* ch = mapWorld.ensureChunk(cx, cz);
+      if (!ch) continue;
+      Color col = mapBuildingColor(cx, cz);
+      for (const RectXZ& b : ch->boxes) {
+        float rx = px(b.x0);
+        float rz = pz(b.z0);
+        float rw = (b.x1 - b.x0) * scale;
+        float rh = (b.z1 - b.z0) * scale;
+        if (rw < 0.8f || rh < 0.8f) continue;
+        DrawRectangle((int)rx, (int)rz, (int)std::ceil(rw), (int)std::ceil(rh), col);
+      }
+    }
+  }
+
+  // Sand ring around the city, then the hard map boundary.
+  int sand = (int)std::ceil(BEACH_W * scale);
+  DrawRectangle(0, 0, MAP_TEX_SIZE, sand, Color{196, 174, 122, 255});
+  DrawRectangle(0, MAP_TEX_SIZE - sand, MAP_TEX_SIZE, sand, Color{196, 174, 122, 255});
+  DrawRectangle(0, 0, sand, MAP_TEX_SIZE, Color{196, 174, 122, 255});
+  DrawRectangle(MAP_TEX_SIZE - sand, 0, sand, MAP_TEX_SIZE, Color{196, 174, 122, 255});
+  DrawRectangleLinesEx(Rectangle{0.0f, 0.0f, (float)MAP_TEX_SIZE, (float)MAP_TEX_SIZE},
+                       2.0f, Color{150, 190, 215, 200});
+  EndTextureMode();
+}
+
+void UI::drawMapBase(Game& game, Rectangle dest) {
+  ensureMapTexture(game);
+  if (!mapTexReady_) {
+    DrawRectangleRec(dest, Color{25, 29, 34, 255});
+    return;
+  }
+  Rectangle src{0.0f, 0.0f, (float)mapTex_.texture.width, -(float)mapTex_.texture.height};
+  DrawTexturePro(mapTex_.texture, src, dest, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+}
+
 void UI::drawMinimap(Game& game, float x0, float y0, float mm) {
   const Player& P = game.s.player;
   float cx = game.s.inCar ? game.s.car.x : P.x;
@@ -259,62 +350,119 @@ void UI::drawMinimap(Game& game, float x0, float y0, float mm) {
   const float range = 150.0f;
   float s = (mm * 0.5f) / range;
 
+  ensureMapTexture(game);
+
   auto tx = [&](float wx) { return x0 + mm * 0.5f + (wx - cx) * s; };
   auto tz = [&](float wz) { return y0 + mm * 0.5f + (wz - cz) * s; };
 
   BeginScissorMode((int)x0, (int)y0, (int)mm, (int)mm);
-  DrawRectangle((int)x0, (int)y0, (int)mm, (int)mm, Color{25, 29, 34, 255});
+  DrawRectangle((int)x0, (int)y0, (int)mm, (int)mm, Color{13, 34, 48, 255});
 
-  int i0 = (int)std::floor((cx - range) / CELL) - 1;
-  int i1 = (int)std::ceil((cx + range) / CELL) + 1;
-  int j0 = (int)std::floor((cz - range) / CELL) - 1;
-  int j1 = (int)std::ceil((cz + range) / CELL) + 1;
-  for (int gx = i0; gx <= i1; gx++) {
-    for (int gz = j0; gz <= j1; gz++) {
-      float rx = tx((float)gx * CELL + ROAD * 0.5f);
-      float rz = tz((float)gz * CELL + ROAD * 0.5f);
-      float rw = (CELL - ROAD) * s;
-      if (rw > 0.5f) DrawRectangle((int)rx, (int)rz, (int)rw, (int)rw, Color{56, 61, 68, 255});
-    }
-  }
-
-  for (const auto& kv : game.world.chunks()) {
-    const Chunk& ch = *kv.second;
-    for (const RectXZ& b : ch.boxes) {
-      float rx = tx(b.x0);
-      float rz = tz(b.z0);
-      float rw = (b.x1 - b.x0) * s;
-      float rh = (b.z1 - b.z0) * s;
-      if (rw < 0.6f || rh < 0.6f) continue;
-      DrawRectangle((int)rx, (int)rz, (int)rw, (int)rh, Color{109, 116, 125, 255});
-    }
-  }
+  float destX = x0 + mm * 0.5f + (-MAP_HALF_SIZE - cx) * s;
+  float destZ = y0 + mm * 0.5f + (-MAP_HALF_SIZE - cz) * s;
+  drawMapBase(game, Rectangle{destX, destZ, MAP_WORLD_SIZE * s, MAP_WORLD_SIZE * s});
 
   for (const Traffic& c : game.s.cars) {
     float x, z;
     approxTrafficPos(c, x, z);
-    DrawRectangle((int)tx(x) - 1, (int)tz(z) - 1, 2, 2, Color{70, 130, 190, 220});
+    DrawRectangle((int)tx(x) - 1, (int)tz(z) - 1, 2, 2, Color{70, 140, 205, 230});
+  }
+  for (const Parked& pk : game.s.parked) {
+    DrawRectangle((int)tx(pk.x) - 1, (int)tz(pk.z) - 1, 3, 3, Color{226, 186, 82, 230});
   }
   for (const Cop& c : game.s.cops) {
-    DrawCircleV(Vector2{tx(c.x), tz(c.z)}, 2.8f, Color{255, 59, 59, 255});
+    DrawCircleV(Vector2{tx(c.x), tz(c.z)}, 2.9f, Color{255, 59, 59, 255});
   }
   for (const RemotePlayer& r : game.remotes) {
     if (r.busted) continue;
-    DrawCircleV(Vector2{tx(r.x), tz(r.z)}, 3.0f, toColor(r.color));
+    DrawCircleV(Vector2{tx(r.x), tz(r.z)}, 3.2f, toColor(r.color));
   }
 
   float dir = game.s.inCar ? game.s.car.angle : P.angle;
   float fx = std::sin(dir), fz = std::cos(dir);
   Vector2 c{(float)x0 + mm * 0.5f, (float)y0 + mm * 0.5f};
-  Vector2 a{c.x + fx * 7.0f, c.y + fz * 7.0f};
-  Vector2 b{c.x - fx * 4.0f - fz * 4.0f, c.y - fz * 4.0f + fx * 4.0f};
-  Vector2 d{c.x - fx * 4.0f + fz * 4.0f, c.y - fz * 4.0f - fx * 4.0f};
+  Vector2 a{c.x + fx * 8.0f, c.y + fz * 8.0f};
+  Vector2 b{c.x - fx * 4.5f - fz * 4.5f, c.y - fz * 4.5f + fx * 4.5f};
+  Vector2 d{c.x - fx * 4.5f + fz * 4.5f, c.y - fz * 4.5f - fx * 4.5f};
   DrawTriangle(a, b, d, Color{255, 255, 255, 255});
+  DrawTriangle(d, b, a, Color{255, 255, 255, 255});
   DrawCircleV(c, 2.2f, Color{255, 255, 255, 255});
 
   EndScissorMode();
   DrawRectangleLinesEx(Rectangle{x0 - 1.0f, y0 - 1.0f, mm + 2.0f, mm + 2.0f}, 2.0f,
                        Color{255, 255, 255, 72});
+  text("N", x0 + mm - 13.0f, y0 + 4.0f, 11.0f, Color{255, 255, 255, 180});
+}
+
+void UI::drawFullMap(Game& game, UiState& st) {
+  int W = GetScreenWidth();
+  int H = GetScreenHeight();
+  DrawRectangle(0, 0, W, H, Color{5, 7, 9, 236});
+
+  float mapSize = std::min((float)W * 0.86f, (float)H * 0.80f);
+  mapSize = std::max(220.0f, mapSize);
+  float mx = ((float)W - mapSize) * 0.5f;
+  float my = ((float)H - mapSize) * 0.5f + 10.0f;
+  Rectangle box{mx, my, mapSize, mapSize};
+
+  auto tx = [&](float wx) { return box.x + (wx + MAP_HALF_SIZE) / MAP_WORLD_SIZE * box.width; };
+  auto tz = [&](float wz) { return box.y + (wz + MAP_HALF_SIZE) / MAP_WORLD_SIZE * box.height; };
+
+  drawMapBase(game, box);
+
+  for (const Traffic& c : game.s.cars) {
+    float x, z;
+    approxTrafficPos(c, x, z);
+    DrawRectangle((int)tx(x) - 1, (int)tz(z) - 1, 2, 2, Color{70, 140, 205, 220});
+  }
+  for (const Parked& pk : game.s.parked) {
+    DrawRectangle((int)tx(pk.x) - 2, (int)tz(pk.z) - 2, 4, 4, Color{226, 186, 82, 240});
+  }
+  for (const Cop& c : game.s.cops) {
+    DrawCircleV(Vector2{tx(c.x), tz(c.z)}, 4.0f, Color{255, 59, 59, 255});
+  }
+  for (const RemotePlayer& r : game.remotes) {
+    if (r.busted) continue;
+    DrawCircleV(Vector2{tx(r.x), tz(r.z)}, 4.2f, toColor(r.color));
+    if (r.name.size() && mapSize > 520.0f) {
+      textCenter(fit(r.name, 14), tx(r.x), tz(r.z) - 14.0f, 9.0f, toColor(r.color));
+    }
+  }
+
+  const Player& P = game.s.player;
+  float px = game.s.inCar ? game.s.car.x : P.x;
+  float pz = game.s.inCar ? game.s.car.z : P.z;
+  float dir = game.s.inCar ? game.s.car.angle : P.angle;
+  float fx = std::sin(dir), fz = std::cos(dir);
+  float arrow = std::max(7.0f, mapSize * 0.014f);
+  Vector2 pc{tx(px), tz(pz)};
+  Vector2 pa{pc.x + fx * arrow, pc.y + fz * arrow};
+  Vector2 pb{pc.x - fx * arrow * 0.55f - fz * arrow * 0.55f,
+             pc.y - fz * arrow * 0.55f + fx * arrow * 0.55f};
+  Vector2 pd{pc.x - fx * arrow * 0.55f + fz * arrow * 0.55f,
+             pc.y - fz * arrow * 0.55f - fx * arrow * 0.55f};
+  DrawTriangle(pa, pb, pd, Color{255, 255, 255, 255});
+  DrawTriangle(pd, pb, pa, Color{255, 255, 255, 255});
+
+  DrawRectangleLinesEx(box, 2.0f, Color{255, 255, 255, 110});
+  text("CITY MAP", box.x, box.y - 34.0f, 22.0f, kGold);
+  text("SEED " + std::to_string(game.world.seed()), box.x, box.y - 14.0f, 10.0f, kMuted);
+  textRight("N", box.x + box.width, box.y - 34.0f, 18.0f, Color{255, 255, 255, 190});
+
+  float ly = box.y + box.height + 12.0f;
+  DrawCircleV(Vector2{box.x + 6.0f, ly + 6.0f}, 4.0f, Color{255, 59, 59, 255});
+  text("COPS", box.x + 16.0f, ly, 11.0f, kText);
+  DrawRectangle((int)box.x + 72, (int)ly + 3, 4, 4, Color{226, 186, 82, 240});
+  text("PARKED", box.x + 82.0f, ly, 11.0f, kText);
+  DrawRectangle((int)box.x + 160, (int)ly + 3, 4, 4, Color{70, 140, 205, 220});
+  text("TRAFFIC", box.x + 170.0f, ly, 11.0f, kText);
+  textRight("[N] / MAP CLOSE", box.x + box.width, ly, 11.0f, kMuted);
+  (void)st;
+}
+
+void UI::drawMapOnly(Game& game, UiState& st, float dt) {
+  (void)dt;
+  drawFullMap(game, st);
 }
 
 void UI::drawNameTags(Game& game) {
@@ -353,6 +501,90 @@ void UI::drawNameTags(Game& game) {
                     hp > 0.5f ? kOk : (hp > 0.25f ? kGold : kDanger));
     }
   }
+}
+
+void UI::drawWeaponHud(Game& game) {
+  int idx = clampi(game.s.weapon, 0, WEAPON_COUNT - 1);
+  const WeaponDef& w = WEAPONS[idx];
+
+  const float panelW = 186.0f;
+  const float panelH = 56.0f;
+  Rectangle p{18.0f, 124.0f, panelW, panelH};
+  DrawRectangleRounded(p, 0.28f, 6, Color{0, 0, 0, 125});
+  DrawRectangleRoundedLinesEx(p, 0.28f, 6, 1.2f, Color{255, 255, 255, 40});
+
+  text(std::to_string(idx + 1), p.x + 10.0f, p.y + 9.0f, 15.0f, kGold);
+  text(w.label, p.x + 30.0f, p.y + 8.0f, 14.0f, kText);
+  DrawRectangleRounded(Rectangle{p.x + p.width - 42.0f, p.y + 10.0f, 32.0f, 10.0f},
+                       0.5f, 4, toColor(w.swatch));
+
+  std::string ammo;
+  Color ammoCol = kText;
+  if (w.melee) {
+    ammo = "MELEE";
+    ammoCol = Color{214, 204, 182, 220};
+  } else if (game.s.reloadT > 0.0f) {
+    ammo = "RELOADING";
+    ammoCol = Color{255, 210, 120, 255};
+    float total = std::max(0.001f, w.reloadTime);
+    float frac = clampf(1.0f - game.s.reloadT / total, 0.0f, 1.0f);
+    DrawRectangleRounded(Rectangle{p.x + 10.0f, p.y + 40.0f, p.width - 20.0f, 5.0f},
+                         0.5f, 4, Color{255, 255, 255, 40});
+    DrawRectangleRounded(Rectangle{p.x + 10.0f, p.y + 40.0f,
+                                   (p.width - 20.0f) * frac, 5.0f},
+                         0.5f, 4, kGold);
+  } else {
+    ammo = std::to_string(game.s.mag[idx]) + " / " + std::to_string(w.magSize);
+    if (game.s.mag[idx] <= 0) ammoCol = kDanger;
+  }
+  text(ammo, p.x + 30.0f, p.y + 29.0f, 12.0f, ammoCol);
+  if (!w.melee) {
+    textRight("F RELOAD", p.x + p.width - 10.0f, p.y + 30.0f, 9.0f,
+              Color{255, 255, 255, 110});
+  }
+}
+
+void UI::drawWeaponWheel(Game& game) {
+  if (!game.s.wheelOpen) return;
+  int W = GetScreenWidth();
+  int H = GetScreenHeight();
+  float cx = (float)W * 0.5f;
+  float cy = (float)H * 0.5f;
+  float radius = std::min((float)W, (float)H) * 0.29f;
+  float itemR = radius * 0.235f;
+  float outer = radius + itemR + 8.0f;
+
+  DrawRectangle(0, 0, W, H, Color{4, 6, 9, 145});
+  DrawCircleV(Vector2{cx, cy}, outer, Color{12, 15, 20, 190});
+  DrawCircleLines((int)cx, (int)cy, outer, Color{255, 255, 255, 60});
+
+  const float slice = TAU / (float)WEAPON_COUNT;
+  for (int i = 0; i < WEAPON_COUNT; i++) {
+    // Slot 0 sits at the top, matching Game::wheelAim's screen-space angle.
+    float ang = -PI * 0.5f + (float)i * slice;
+    Vector2 sc{cx + std::cos(ang) * radius, cy + std::sin(ang) * radius};
+    bool hover = i == game.s.wheelHover;
+    bool cur = i == game.s.weapon;
+    Color bg = hover ? Color{224, 177, 60, 235} : Color{22, 27, 33, 232};
+    DrawCircleV(sc, itemR, bg);
+    DrawCircleLines((int)sc.x, (int)sc.y, itemR,
+                    cur ? kGold : (hover ? Color{255, 245, 210, 255}
+                                         : Color{255, 255, 255, 70}));
+    if (cur && !hover) {
+      DrawCircleLines((int)sc.x, (int)sc.y, itemR - 3.0f, Color{224, 177, 60, 160});
+    }
+    Color fg = hover ? Color{24, 20, 10, 255} : kText;
+    textCenter(WEAPONS[i].label, sc.x, sc.y - 11.0f, 9.5f, fg);
+    textCenter(std::to_string(i + 1), sc.x, sc.y + 3.0f, 9.0f,
+               hover ? Color{48, 38, 12, 255} : kMuted);
+  }
+
+  const WeaponDef& hov = WEAPONS[clampi(game.s.wheelHover, 0, WEAPON_COUNT - 1)];
+  textCenter(hov.label, cx, cy - 22.0f, 22.0f, kGold);
+  textCenter(WEAPONS[clampi(game.s.weapon, 0, WEAPON_COUNT - 1)].label, cx, cy + 4.0f,
+             10.0f, kMuted);
+  textCenter("HOLD TAB / LB / WPN, THEN AIM", cx, cy + 22.0f, 9.0f,
+             Color{255, 255, 255, 130});
 }
 
 void UI::drawHud(Game& game, UiState& st, float dt) {
@@ -458,10 +690,10 @@ void UI::drawHud(Game& game, UiState& st, float dt) {
   if (game.s.hintT < 14.0f && !st.pauseOpen && !st.lobbyOpen) {
     float a = clampf((14.0f - game.s.hintT) / 2.0f, 0.0f, 1.0f) *
               clampf(game.s.hintT / 1.5f, 0.0f, 1.0f);
-    textCenter("WASD move  -  mouse look  -  click fire  -  E vehicle  -  Shift sprint",
+    textCenter("WASD move  -  mouse look  -  click fire  -  Tab weapon wheel  -  E vehicle",
                (float)W * 0.5f, (float)H - 42.0f, 11.0f,
                Color{255, 255, 255, (unsigned char)(150.0f * a)});
-    textCenter("T chat  -  R radio  -  M online  -  P pause  -  F1 help",
+    textCenter("1-8 weapons  -  F reload  -  N map  -  T chat  -  R radio  -  F1 help",
                (float)W * 0.5f, (float)H - 26.0f, 11.0f,
                Color{255, 255, 255, (unsigned char)(120.0f * a)});
   }
@@ -694,8 +926,8 @@ void UI::drawHelp(UiState& st) {
   int W = GetScreenWidth();
   int H = GetScreenHeight();
   DrawRectangle(0, 0, W, H, Color{5, 7, 9, 158});
-  float pw = std::min((float)W * 0.92f, 470.0f);
-  float ph = std::min((float)H * 0.92f, 430.0f);
+  float pw = std::min((float)W * 0.94f, 500.0f);
+  float ph = std::min((float)H * 0.94f, 540.0f);
   Rectangle p{((float)W - pw) * 0.5f, ((float)H - ph) * 0.5f, pw, ph};
   panel(p);
 
@@ -705,13 +937,17 @@ void UI::drawHelp(UiState& st) {
   const char* lines[] = {
       "W A S D / arrows    move / drive",
       "Mouse               look (captured)",
-      "Left click          shoot",
+      "Left click          use weapon",
+      "Tab (hold)          weapon wheel, aim to pick",
+      "1 - 8               quick-select weapon",
+      "F                   reload",
       "E                   enter / exit vehicle",
       "Shift               sprint",
-      "Space               handbrake",
+      "Space               handbrake / jump",
       "T                   text chat",
       "R                   cycle radio station",
-      "Mouse wheel         camera distance",
+      "N                   full city map",
+      "Mouse wheel         camera distance / wheel slots",
       "M                   online panel",
       "P                   pause menu",
       "F1                  this help",
@@ -722,23 +958,29 @@ void UI::drawHelp(UiState& st) {
       "",
       "Gamepad: left stick move, right stick look,",
       "RT fire, A vehicle, LT/B sprint+handbrake,",
-      "Y radio, X chat.",
+      "LB hold weapon wheel (aim with right stick),",
+      "Y radio, X chat, D-pad cycle weapons.",
   };
+  const int lineCount = (int)(sizeof(lines) / sizeof(lines[0]));
+  float lh = std::min(20.0f, (p.height - 72.0f) / (float)lineCount);
+  float fontSize = clampf(lh * 0.62f, 9.0f, 12.0f);
   for (const char* line : lines) {
-    text(line, x, y, 12.0f, kText);
-    y += 20.0f;
+    text(line, x, y, fontSize, kText);
+    y += lh;
   }
-  text("F1 or ESC closes", x, y + 4.0f, 11.0f, kMuted);
+  text("F1 or ESC closes", x, y + 2.0f, 11.0f, kMuted);
   st.helpOpen = true;
 }
 
 void UI::draw(Game& game, UiState& st, float dt) {
   drawHud(game, st, dt);
+  drawWeaponHud(game);
 
   if (st.chatOpen) drawChatInput(game, st);
   if (st.pauseOpen) drawPause(game, st, dt);
   if (st.lobbyOpen) drawLobby(game, st, dt);
   if (st.helpOpen) drawHelp(st);
+  drawWeaponWheel(game);
 }
 
 void UI::drawTouchControls(Game& game, UiState& st, TouchInput& touch) {
@@ -749,28 +991,47 @@ void UI::drawTouchControls(Game& game, UiState& st, TouchInput& touch) {
   touch.run = false;
   touch.enterCar = false;
   touch.radio = false;
+  touch.reload = false;
+  touch.mapToggle = false;
+  touch.weaponWheel = false;
+  touch.wheelX = 0.0f;
+  touch.wheelY = 0.0f;
 
   if (!st.touchMode) return;
   if (st.pauseOpen || st.lobbyOpen || st.helpOpen) return;
 
   int W = GetScreenWidth();
   int H = GetScreenHeight();
-  Vector2 stickBase{104.0f, (float)H - 104.0f};
-  float stickR = 64.0f;
+  // Scale the whole cluster with the shortest screen edge so phones and
+  // tablets get comfortable targets without overflowing.
+  float u = clampf(std::min((float)W, (float)H) / 720.0f, 0.72f, 1.55f);
+  float pad = 20.0f * u;
 
+  Vector2 stickBase{pad + 66.0f * u, (float)H - pad - 66.0f * u};
+  float stickR = 66.0f * u;
+
+  enum { BTN_FIRE, BTN_CAR, BTN_RUN, BTN_RADIO, BTN_CHAT, BTN_WPN, BTN_MAP, BTN_COUNT };
   struct Btn {
     Vector2 c;
     float r;
     const char* label;
     bool big;
   };
-  Btn buttons[5] = {
-      {Vector2{(float)W - 92.0f, (float)H - 100.0f}, 44.0f, "FIRE", true},
-      {Vector2{(float)W - 190.0f, (float)H - 88.0f}, 30.0f, "CAR", false},
-      {Vector2{(float)W - 190.0f, (float)H - 156.0f}, 28.0f, "RUN", false},
-      {Vector2{(float)W - 92.0f, (float)H - 194.0f}, 28.0f, "RADIO", false},
-      {Vector2{(float)W - 190.0f, (float)H - 222.0f}, 25.0f, "CHAT", false},
-  };
+  Btn buttons[BTN_COUNT];
+  buttons[BTN_FIRE] = {Vector2{(float)W - pad - 48.0f * u, (float)H - pad - 48.0f * u},
+                       48.0f * u, "FIRE", true};
+  buttons[BTN_WPN] = {Vector2{(float)W - pad - 48.0f * u, (float)H - pad - 164.0f * u},
+                      31.0f * u, "WPN", false};
+  buttons[BTN_CAR] = {Vector2{(float)W - pad - 146.0f * u, (float)H - pad - 48.0f * u},
+                      31.0f * u, "CAR", false};
+  buttons[BTN_RUN] = {Vector2{(float)W - pad - 146.0f * u, (float)H - pad - 128.0f * u},
+                      28.0f * u, "RUN", false};
+  buttons[BTN_RADIO] = {Vector2{(float)W - pad - 240.0f * u, (float)H - pad - 48.0f * u},
+                        26.0f * u, "RADIO", false};
+  buttons[BTN_MAP] = {Vector2{(float)W - pad - 240.0f * u, (float)H - pad - 120.0f * u},
+                      25.0f * u, "MAP", false};
+  buttons[BTN_CHAT] = {Vector2{(float)W - pad - 146.0f * u, (float)H - pad - 208.0f * u},
+                       24.0f * u, "CHAT", false};
 
   auto inside = [&](Vector2 p, Vector2 c, float r) {
     float dx = p.x - c.x, dz = p.y - c.y;
@@ -778,96 +1039,153 @@ void UI::drawTouchControls(Game& game, UiState& st, TouchInput& touch) {
   };
 
   int count = GetTouchPointCount();
-  bool fireHeld = false, runHeld = false;
-  bool btnHeld[5] = {false, false, false, false, false};
+  if (count > 32) count = 32;
+  int ids[32];
+  Vector2 pos[32];
   for (int i = 0; i < count; i++) {
-    int id = GetTouchPointId(i);
-    Vector2 pos = GetTouchPosition(i);
+    ids[i] = GetTouchPointId(i);
+    pos[i] = GetTouchPosition(i);
+  }
+  auto alive = [&](int id) {
+    for (int i = 0; i < count; i++) {
+      if (ids[i] == id) return true;
+    }
+    return false;
+  };
+
+  // Release button fingers that lifted, even if they never drew another frame.
+  for (int b = 0; b < BTN_COUNT; b++) {
+    if (buttonOwner_[b] >= 0 && !alive(buttonOwner_[b])) buttonOwner_[b] = -1;
+  }
+  if (stickId_ >= 0 && !alive(stickId_)) stickId_ = -1;
+  if (lookId_ >= 0 && !alive(lookId_)) lookId_ = -1;
+
+  bool btnHeld[BTN_COUNT] = {false, false, false, false, false, false, false};
+  bool mapOnly = st.mapOpen;
+
+  for (int i = 0; i < count; i++) {
+    int id = ids[i];
+    Vector2 p = pos[i];
     bool claimed = false;
 
-    for (int b = 0; b < 5; b++) {
-      if (!inside(pos, buttons[b].c, buttons[b].r + 8.0f)) continue;
-      claimed = true;
-      btnHeld[b] = true;
-      if (b == 0) fireHeld = true;
-      else if (b == 2) runHeld = true;
-      break;
+    // 1. A finger that owns a button keeps it, wherever it slides.
+    for (int b = 0; b < BTN_COUNT; b++) {
+      if (buttonOwner_[b] == id) {
+        btnHeld[b] = true;
+        claimed = true;
+        break;
+      }
     }
-    if (claimed) continue;
+
+    // 2. Claim a free button before the look/stick logic can grab the touch.
+    //    Ownership is per finger, so a look drag can never slide onto FIRE.
+    bool ownsPointer = id == stickId_ || id == lookId_;
+    if (!claimed && !ownsPointer) {
+      for (int b = 0; b < BTN_COUNT; b++) {
+        if (mapOnly && b != BTN_MAP) continue;
+        if (buttonOwner_[b] != -1) continue;
+        if (!inside(p, buttons[b].c, buttons[b].r + 10.0f * u)) continue;
+        buttonOwner_[b] = id;
+        btnHeld[b] = true;
+        claimed = true;
+        break;
+      }
+    }
+
+    if (claimed) {
+      if (buttonOwner_[BTN_WPN] == id) {
+        touch.wheelX = p.x - buttons[BTN_WPN].c.x;
+        touch.wheelY = p.y - buttons[BTN_WPN].c.y;
+      }
+      continue;
+    }
+    if (mapOnly) continue;
 
     if (id == stickId_) {
-      Vector2 d{pos.x - stickBase.x, pos.y - stickBase.y};
+      Vector2 d{p.x - stickBase.x, p.y - stickBase.y};
       float len = std::sqrt(d.x * d.x + d.y * d.y);
       if (len > 0.001f) {
         float cl = std::min(len, stickR) / stickR;
         touch.move.x = (d.x / len) * cl;
         touch.move.z = -(d.y / len) * cl;
       }
-      stickCenter_ = pos;
       continue;
     }
     if (id == lookId_) {
-      touch.look.x += pos.x - lookLast_.x;
-      touch.look.z += pos.y - lookLast_.y;
-      lookLast_ = pos;
+      touch.look.x += p.x - lookLast_.x;
+      touch.look.z += p.y - lookLast_.y;
+      lookLast_ = p;
       continue;
     }
-    if (stickId_ < 0 && pos.x < (float)W * 0.42f && pos.y > (float)H * 0.5f &&
-        inside(pos, stickBase, stickR + 34.0f)) {
+    if (stickId_ < 0 && p.x < (float)W * 0.44f && p.y > (float)H * 0.40f &&
+        inside(p, stickBase, stickR + pad * 2.0f)) {
       stickId_ = id;
-      stickCenter_ = pos;
+      Vector2 d{p.x - stickBase.x, p.y - stickBase.y};
+      float len = std::sqrt(d.x * d.x + d.y * d.y);
+      if (len > 0.001f) {
+        float cl = std::min(len, stickR) / stickR;
+        touch.move.x = (d.x / len) * cl;
+        touch.move.z = -(d.y / len) * cl;
+      }
       continue;
     }
-    if (lookId_ < 0 && pos.x > (float)W * 0.40f) {
+    if (lookId_ < 0 && p.x > (float)W * 0.42f) {
       lookId_ = id;
-      lookLast_ = pos;
+      lookLast_ = p;
       continue;
     }
   }
 
-  // Drop ids whose touch has ended.
-  bool stickAlive = false, lookAlive = false;
-  for (int i = 0; i < count; i++) {
-    int id = GetTouchPointId(i);
-    if (id == stickId_) stickAlive = true;
-    if (id == lookId_) lookAlive = true;
-  }
-  if (!stickAlive) stickId_ = -1;
-  if (!lookAlive) lookId_ = -1;
-
-  touch.fire = fireHeld;
-  touch.run = runHeld;
-  touch.enterCar = btnHeld[1] && !touchHeldPrev_[1];
-  touch.radio = btnHeld[3] && !touchHeldPrev_[3];
-  if (btnHeld[4] && !touchHeldPrev_[4]) {
+  touch.fire = btnHeld[BTN_FIRE];
+  touch.run = btnHeld[BTN_RUN];
+  touch.weaponWheel = btnHeld[BTN_WPN];
+  touch.enterCar = btnHeld[BTN_CAR] && !touchHeldPrev_[BTN_CAR];
+  touch.radio = btnHeld[BTN_RADIO] && !touchHeldPrev_[BTN_RADIO];
+  touch.mapToggle = btnHeld[BTN_MAP] && !touchHeldPrev_[BTN_MAP];
+  if (btnHeld[BTN_CHAT] && !touchHeldPrev_[BTN_CHAT]) {
     if (!st.chatOpen) {
       st.chatOpen = true;
       st.field = 4;
       st.chatText.clear();
+      st.cursorCaptured = false;
     } else {
       st.chatOpen = false;
       st.field = 0;
     }
   }
-  for (int i = 0; i < 5; i++) touchHeldPrev_[i] = btnHeld[i];
+  for (int b = 0; b < BTN_COUNT; b++) touchHeldPrev_[b] = btnHeld[b];
 
   // ---- draw virtual controls
+  if (mapOnly) {
+    const Btn& b = buttons[BTN_MAP];
+    DrawCircleV(b.c, b.r, Color{224, 177, 60, 230});
+    DrawCircleLines((int)b.c.x, (int)b.c.y, b.r, Color{255, 255, 255, 110});
+    DrawTextEx(GetFontDefault(), b.label,
+               Vector2{b.c.x - textW(b.label, 10.0f) * 0.5f, b.c.y - 5.0f}, 10.0f, 0.8f,
+               Color{22, 22, 22, 255});
+    return;
+  }
+
   DrawCircleV(stickBase, stickR, Color{255, 255, 255, 20});
   DrawCircleLines((int)stickBase.x, (int)stickBase.y, stickR, Color{255, 255, 255, 56});
-  Vector2 knob{stickBase.x + touch.move.x * 48.0f, stickBase.y - touch.move.z * 48.0f};
-  DrawCircleV(knob, 28.0f, Color{255, 255, 255, 82});
-  DrawCircleLines((int)knob.x, (int)knob.y, 28.0f, Color{255, 255, 255, 128});
+  Vector2 knob{stickBase.x + touch.move.x * stickR * 0.75f,
+               stickBase.y - touch.move.z * stickR * 0.75f};
+  DrawCircleV(knob, stickR * 0.44f, Color{255, 255, 255, 82});
+  DrawCircleLines((int)knob.x, (int)knob.y, stickR * 0.44f, Color{255, 255, 255, 128});
 
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < BTN_COUNT; i++) {
     const Btn& b = buttons[i];
     bool on = btnHeld[i];
     Color bg = b.big ? Color{224, 177, 60, 210} : Color{18, 22, 27, 184};
-    if (on) bg = Color{224, 177, 60, 230};
+    if (i == BTN_WPN && game.s.wheelOpen) bg = Color{224, 177, 60, 240};
+    if (on) bg = Color{224, 177, 60, 235};
     DrawCircleV(b.c, b.r, bg);
     DrawCircleLines((int)b.c.x, (int)b.c.y, b.r, Color{255, 255, 255, 82});
-    DrawTextEx(GetFontDefault(), b.label, Vector2{b.c.x - textW(b.label, 10.0f) * 0.5f,
-                                                  b.c.y - 5.0f},
-               10.0f, 0.8f, b.big ? Color{22, 22, 22, 255} : kText);
+    float labelSize = clampf(b.r * 0.30f, 8.0f, 11.0f);
+    DrawTextEx(GetFontDefault(), b.label,
+               Vector2{b.c.x - textW(b.label, labelSize) * 0.5f,
+                       b.c.y - labelSize * 0.5f},
+               labelSize, 0.8f, (b.big || on) ? Color{22, 22, 22, 255} : kText);
   }
 }
 

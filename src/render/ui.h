@@ -16,6 +16,13 @@ struct TouchInput {
   bool run = false;
   bool enterCar = false;
   bool radio = false;
+  bool reload = false;
+  bool mapToggle = false;
+  // True while the WPN button is held. wheelX/wheelY is the finger offset from
+  // the centre of the screen, used to pick a slot on the radial weapon wheel.
+  bool weaponWheel = false;
+  float wheelX = 0.0f;
+  float wheelY = 0.0f;
 };
 
 struct UiState {
@@ -31,11 +38,14 @@ struct UiState {
   float confirmTimer = 0.0f;
   bool touchMode = false;
   bool cursorCaptured = false;
+  bool mapOpen = false;
 };
 
 class UI {
  public:
   void draw(Game& game, UiState& st, float dt);
+  // Draws only the HUD/map/touch layer while the full-screen city map is open.
+  void drawMapOnly(Game& game, UiState& st, float dt);
   void drawTouchControls(Game& game, UiState& st, TouchInput& touch);
 
   // Text entry helpers, called from the app when a game field has focus.
@@ -48,6 +58,11 @@ class UI {
  private:
   void drawHud(Game& game, UiState& st, float dt);
   void drawMinimap(Game& game, float x, float y, float size);
+  void drawWeaponHud(Game& game);
+  void drawWeaponWheel(Game& game);
+  void drawFullMap(Game& game, UiState& st);
+  void ensureMapTexture(Game& game);
+  void drawMapBase(Game& game, Rectangle dest);
   void drawChatLog(Game& game, bool chatOpen);
   void drawChatInput(Game& game, UiState& st);
   void drawPause(Game& game, UiState& st, float dt);
@@ -62,9 +77,19 @@ class UI {
 
   int stickId_ = -1;
   int lookId_ = -1;
+  int wheelId_ = -1;
   Vector2 stickCenter_{};
   Vector2 lookLast_{};
-  bool touchHeldPrev_[5] = {false, false, false, false, false};
+  Vector2 wheelStart_{};
+  Vector2 wheelLast_{};
+  Vector2 wheelDrag_{};
+  // Each virtual button remembers which finger claimed it. A look/stick finger
+  // can therefore never slide onto FIRE (or any other button) and trigger it.
+  int buttonOwner_[7] = {-1, -1, -1, -1, -1, -1, -1};
+  bool touchHeldPrev_[7] = {false, false, false, false, false, false, false};
+  RenderTexture2D mapTex_{};
+  uint32_t mapTexSeed_ = 0;
+  bool mapTexReady_ = false;
 };
 
 }  // namespace g6

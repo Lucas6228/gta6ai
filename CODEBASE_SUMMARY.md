@@ -19,11 +19,11 @@ part of this repository and was not modified.
 | Branch | `main` |
 | Commit | `e796f1d61d5d6815124f5bdb16cf2b2f38e10bfd` |
 | Commit date | 2026-12-03 08:06:31 -0500 |
-| Base commit | `e796f1d` (`v1.3.6.2`) plus the uncommitted v1.4.0 work described below |
-| Game version | `1.4.0` (`src/game/version.h`, `CMakeLists.txt`) |
-| Protocol version | `7` (`src/game/net.h`) |
+| Base commit | `e796f1d` (`v1.3.6.2`) plus the v1.4.0 and v1.5.0 work described below |
+| Game version | `1.5.0` (`src/game/version.h`, `CMakeLists.txt`) |
+| Protocol version | `8` (`src/game/net.h`) |
 | Latest git tag | `v1.3.5` (the clone is 8 commits past the tag; `git describe` = `v1.3.5-8-ge796f1d`) |
-| Working tree | v1.4.0 changes uncommitted |
+| Working tree | v1.5.0 changes uncommitted |
 | Build directory | none in the clone; dependencies are fetched on first configure |
 
 The clone is the source of truth. The older `gta6-cpp` directory is stale. The local
@@ -40,7 +40,7 @@ Implemented gameplay:
 
 - Procedurally generated, effectively infinite-looking city made of 256 m chunks.
 - Walking, sprinting, jumping, first-person toggle, driving, handbrake, bike wipeouts.
-- 16 vehicle types with different top speed, acceleration, steering, size, and colours.
+- 18 vehicle types with different top speed, acceleration, steering, size, and colours.
 - Traffic that follows the road grid, pedestrians, police pursuit, wanted stars, shooting,
   particles, ragdolls, blood stains, explosions, busted/wasted/respawn.
 - Procedural radio with three generated music stations.
@@ -50,11 +50,16 @@ Implemented gameplay:
 - Keyboard/mouse, gamepad, and touch input; HUD, minimap, pause menu, online lobby,
   chat, help panel.
 
-Implemented in v1.4.0 (see §18):
+Implemented in v1.4.0 and v1.5.0 (see §18):
 
 - Two-seat occupancy with driver/passenger handoff.
 - Networked player-parked cars that persist for everyone.
 - Traffic lights and inter-car following/spacing.
+- Eight-weapon radial wheel with melee, magazines, reloading, and quick-select.
+- Cached full-city map for the minimap and the full-screen map.
+- Native iOS target (UIKit + OpenGL ES 3 + raylib 6.2) and GameController support.
+- Edge-to-edge Android fullscreen, generated app icons, and per-finger touch ownership.
+- Police interceptor and police truck added to the 18-vehicle roster.
 
 Not implemented / not present:
 
@@ -819,7 +824,7 @@ Deterministic checks (no window, uses temp config dir via `GTA6_CONFIG_DIR`):
 - game: Blackbird parked at spawn, 240 frames walking finite, 900 frames Blackbird driving
   finite/accelerates/top-speed cap, traffic ≥ 26, world streamed, shooting finite, reset
   stats.
-- version: `GAME_VERSION == "1.4.0"`, current protocol accepted, 1 and 0 refused.
+- version: `GAME_VERSION == "1.5.0"`, current protocol accepted, 1 and 0 refused.
 - occupancy: every vehicle reports `CAR_SEATS = 2`, `NO_OCCUPANT` is distinct from the
   host id, entering makes the local player driver, and exiting leaves a parked car.
 - traffic: light cycle phases (NS/EW green, yellow, all red), following distance, and
@@ -866,8 +871,8 @@ PeerJS cloud.
   because raylib 5.5 has no native iOS backend. `project.yml` declares a shared `GTA6Web`
   scheme so headless `xcodebuild -scheme` works in CI. It is packaged unsigned for
   AltStore, Sideloadly, or a developer certificate.
-- `mobile.yml` produces `gta6ai-android-1.4.0.apk` and
-  `gta6ai-ios-1.4.0-unsigned.ipa` on tag or manual runs.
+- `mobile.yml` produces `gta6ai-android-1.5.0.apk` and
+  `gta6ai-ios-1.5.0-unsigned.ipa` on tag or manual runs.
 
 ---
 
