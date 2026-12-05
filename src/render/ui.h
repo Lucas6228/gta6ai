@@ -17,6 +17,8 @@ struct TouchInput {
   bool enterCar = false;
   bool radio = false;
   bool reload = false;
+  bool jump = false;
+  bool pause = false;
   bool mapToggle = false;
   // True while the WPN button is held. wheelX/wheelY is the finger offset from
   // the centre of the screen, used to pick a slot on the radial weapon wheel.
@@ -24,6 +26,16 @@ struct TouchInput {
   float wheelX = 0.0f;
   float wheelY = 0.0f;
 };
+
+// Android can deliver a tap's down and up inside a single frame. Raylib then
+// reports no live touch point when the game samples input, so the tap would be
+// lost. The native input hook queues such taps here; drawTouchControls flashes
+// them as synthetic fingers for exactly one frame.
+void pushQuickTap(float x, float y);
+
+// Number of virtual buttons drawn by UI::drawTouchControls. Kept in sync with
+// the BTN_* enum in ui.cpp (a static_assert there enforces it).
+constexpr int kTouchButtonCount = 10;
 
 struct UiState {
   bool pauseOpen = false;
@@ -85,8 +97,8 @@ class UI {
   Vector2 wheelDrag_{};
   // Each virtual button remembers which finger claimed it. A look/stick finger
   // can therefore never slide onto FIRE (or any other button) and trigger it.
-  int buttonOwner_[7] = {-1, -1, -1, -1, -1, -1, -1};
-  bool touchHeldPrev_[7] = {false, false, false, false, false, false, false};
+  int buttonOwner_[kTouchButtonCount] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+  bool touchHeldPrev_[kTouchButtonCount] = {};
   RenderTexture2D mapTex_{};
   uint32_t mapTexSeed_ = 0;
   bool mapTexReady_ = false;

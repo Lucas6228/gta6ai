@@ -94,7 +94,7 @@ The GitHub Actions workflow builds an `arm64` macOS binary. Intel Macs can build
 
 ### Android (sideload APK)
 
-The Android build is a native raylib game, not a web wrapper. It targets Android 7.0 (API 24) and newer and uses the Android OpenGL ES 2 backend. Multiplayer is desktop-only in v1.5.1, so the Android package is single-player.
+The Android build is a native raylib game, not a web wrapper. It targets Android 7.0 (API 24) and newer and uses the Android OpenGL ES 2 backend. Multiplayer is desktop-only in v1.5.2, so the Android package is single-player.
 
 Open `mobile/android` in Android Studio and build the `app` module, or use Gradle directly:
 
@@ -125,7 +125,7 @@ xcodebuild -project GTA6AI.xcodeproj -scheme GTA6AI \
   CODE_SIGNING_REQUIRED=NO build
 mkdir -p dist/Payload
 cp -R build/Build/Products/Release-iphoneos/GTA6AI.app dist/Payload/
-cd dist && zip -qry gta6ai-ios-1.5.1-unsigned.ipa Payload
+cd dist && zip -qry gta6ai-ios-1.5.2-unsigned.ipa Payload
 ```
 
 The app icon comes from `mobile/icon-source.jpg`; `tools/make-icons.ps1` fills its white corners, then writes the Android mipmaps, the iOS `Assets.xcassets` catalog, and the 1024 px source icon. Multiplayer is disabled in the iOS build; the single-player game is complete.
@@ -194,7 +194,14 @@ The normal CI run compiles the game and runs the self-check. To build the option
 
 ## GitHub Pages and downloads
 
-GitHub Pages serves the original HTML version from the root of the `WEB` branch. The native C++ source and build workflow live on `main`; a native executable cannot run as a GitHub Pages webpage. Successful non-PR workflow runs upload per-platform build artifacts under the Actions tab, and GitHub packages each artifact as a zip. Tagged builds also produce `gta6ai-android-1.5.1.apk` and `gta6ai-ios-1.5.1-unsigned.ipa` through the mobile workflow.
+GitHub Pages serves the original HTML version from the root of the `WEB` branch. The native C++ source and build workflow live on `main`; a native executable cannot run as a GitHub Pages webpage. Successful non-PR workflow runs upload per-platform build artifacts under the Actions tab, and GitHub packages each artifact as a zip. Tagged builds also produce `gta6ai-android-1.5.2.apk` and `gta6ai-ios-1.5.2-unsigned.ipa` through the mobile workflow.
+
+## What changed in 1.5.2
+
+- Added the missing touch controls: **PAUSE** (top centre), **RELOAD**, and **JUMP**, so the menu, manual reload, and hopping are reachable on a phone without a keyboard or controller.
+- The **RUN** button now also works as the handbrake while driving.
+- Added a **CLOSE** button to the online panel, which previously could only be dismissed with a keyboard or gamepad.
+- Android no longer drops a very fast tap: a press and release that land between two frames are now latched for one frame and delivered to the touch UI.
 
 ## What changed in 1.5.1
 

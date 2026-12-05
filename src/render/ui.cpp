@@ -112,7 +112,22 @@ Rectangle insetRect(Rectangle r, float m) {
   return Rectangle{r.x + m, r.y + m, r.width - m * 2.0f, r.height - m * 2.0f};
 }
 
+// One-frame taps queued by the native Android input hook (see main.cpp). These
+// are taps whose press and release both happened between two frames, so the
+// game never sampled them as live touch points.
+constexpr int kMaxQuickTaps = 16;
+float g_quickTapX[kMaxQuickTaps];
+float g_quickTapY[kMaxQuickTaps];
+int g_quickTapCount = 0;
+
 }  // namespace
+
+void pushQuickTap(float x, float y) {
+  if (g_quickTapCount >= kMaxQuickTaps) return;
+  g_quickTapX[g_quickTapCount] = x;
+  g_quickTapY[g_quickTapCount] = y;
+  g_quickTapCount++;
+}
 
 void UI::applyName(Game& game, UiState& st) {
   std::string cleaned = sanitizeName(st.nameEdit, "");
@@ -838,6 +853,11 @@ void UI::drawLobby(Game& game, UiState& st, float dt) {
   float y = p.y + 18.0f;
   float cw = pw - 44.0f;
   text("ONLINE", x, y, 24.0f, kGold);
+  Rectangle closeBtn{p.x + pw - 22.0f - 64.0f, p.y + 18.0f, 64.0f, 26.0f};
+  if (button(closeBtn, "CLOSE")) {
+    st.lobbyOpen = false;
+    st.field = 0;
+  }
   y += 32.0f;
   text("8-PLAYER INTERNET CO-OP", x, y, 11.0f, kMuted);
   y += 26.0f;
@@ -992,10 +1012,20 @@ void UI::drawTouchControls(Game& game, UiState& st, TouchInput& touch) {
   touch.enterCar = false;
   touch.radio = false;
   touch.reload = false;
+  touch.jump = false;
+  touch.pause = false;
   touch.mapToggle = false;
   touch.weaponWheel = false;
   touch.wheelX = 0.0f;
   touch.wheelY = 0.0f;
+
+  // Drain quick taps even while the controls are hidden, so a stale tap cannot
+  // fire when a menu closes.
+  Vector2 quickPos[kMaxQuickTaps];
+  int quickCount = g_quickTapCount;
+  if (quickCount > kMaxQuickTaps) quickCount = kMaxQuickTaps;
+  for (int i = 0; i < quickCount; i++) quickPos[i] = Vector2{g_quickTapX[i], g_quickTapY[i]};
+  g_quickTapCount = 0;
 
   if (!st.touchMode) return;
   if (st.pauseOpen || st.lobbyOpen || st.helpOpen) return;
@@ -1010,7 +1040,9 @@ void UI::drawTouchControls(Game& game, UiState& st, TouchInput& touch) {
   Vector2 stickBase{pad + 66.0f * u, (float)H - pad - 66.0f * u};
   float stickR = 66.0f * u;
 
-  enum { BTN_FIRE, BTN_CAR, BTN_RUN, BTN_RADIO, BTN_CHAT, BTN_WPN, BTN_MAP, BTN_COUNT };
+  enum { BTN_FIRE, BTN_CAR, BTN_RUN, BTN_RADIO, BTN_CHAT, BTN_WPN, BTN_MAP,
+         BTN_JUMP, BTN_RELOAD, BTN_PAUSE, BTN_COUNT };
+  static_assert((int)BTN_COUNT == kTouchButtonCount, "update kTouchButtonCount");
   struct Btn {
     Vector2 c;
     float r;
@@ -1030,8 +1062,14 @@ void UI::drawTouchControls(Game& game, UiState& st, TouchInput& touch) {
                         26.0f * u, "RADIO", false};
   buttons[BTN_MAP] = {Vector2{(float)W - pad - 240.0f * u, (float)H - pad - 120.0f * u},
                       25.0f * u, "MAP", false};
-  buttons[BTN_CHAT] = {Vector2{(float)W - pad - 146.0f * u, (float)H - pad - 208.0f * u},
+  buttons[BTN_CHAT] = {Vector2{(float)W - pad - 240.0f * u, (float)H - pad - 196.0f * u},
                        24.0f * u, "CHAT", false};
+  buttons[BTN_JUMP] = {Vector2{(float)W - pad - 146.0f * u, (float)H - pad - 214.0f * u},
+                       28.0f * u, "JUMP", false};
+  buttons[BTN_RELOAD] = {Vector2{(float)W - pad - 48.0f * u, (float)H - pad - 252.0f * u},
+                         26.0f * u, "RELOAD", false};
+  buttons[BTN_PAUSE] = {Vector2{(float)W * 0.5f, pad + 24.0f * u},
+                        24.0f * u, "PAUSE", false};
 
   auto inside = [&](Vector2 p, Vector2 c, float r) {
     float dx = p.x - c.x, dz = p.y - c.y;
@@ -1042,9 +1080,18 @@ void UI::drawTouchControls(Game& game, UiState& st, TouchInput& touch) {
   if (count > 32) count = 32;
   int ids[32];
   Vector2 pos[32];
+  bool synthetic[32] = {};
   for (int i = 0; i < count; i++) {
     ids[i] = GetTouchPointId(i);
     pos[i] = GetTouchPosition(i);
+  }
+  // Flash queued one-frame taps as synthetic fingers. Negative ids keep them
+  // distinct from any real pointer.
+  for (int q = 0; q < quickCount && count < 32; q++) {
+    ids[count] = -2 - q;
+    pos[count] = quickPos[q];
+    synthetic[count] = true;
+    count++;
   }
   auto alive = [&](int id) {
     for (int i = 0; i < count; i++) {
@@ -1054,13 +1101,14 @@ void UI::drawTouchControls(Game& game, UiState& st, TouchInput& touch) {
   };
 
   // Release button fingers that lifted, even if they never drew another frame.
+  // Synthetic ids are negative, so compare against -1 rather than >= 0.
   for (int b = 0; b < BTN_COUNT; b++) {
-    if (buttonOwner_[b] >= 0 && !alive(buttonOwner_[b])) buttonOwner_[b] = -1;
+    if (buttonOwner_[b] != -1 && !alive(buttonOwner_[b])) buttonOwner_[b] = -1;
   }
   if (stickId_ >= 0 && !alive(stickId_)) stickId_ = -1;
   if (lookId_ >= 0 && !alive(lookId_)) lookId_ = -1;
 
-  bool btnHeld[BTN_COUNT] = {false, false, false, false, false, false, false};
+  bool btnHeld[BTN_COUNT] = {};
   bool mapOnly = st.mapOpen;
 
   for (int i = 0; i < count; i++) {
@@ -1099,6 +1147,8 @@ void UI::drawTouchControls(Game& game, UiState& st, TouchInput& touch) {
       }
       continue;
     }
+    // Synthetic quick taps only press buttons; never the stick or look area.
+    if (synthetic[i]) continue;
     if (mapOnly) continue;
 
     if (id == stickId_) {
@@ -1141,6 +1191,9 @@ void UI::drawTouchControls(Game& game, UiState& st, TouchInput& touch) {
   touch.weaponWheel = btnHeld[BTN_WPN];
   touch.enterCar = btnHeld[BTN_CAR] && !touchHeldPrev_[BTN_CAR];
   touch.radio = btnHeld[BTN_RADIO] && !touchHeldPrev_[BTN_RADIO];
+  touch.reload = btnHeld[BTN_RELOAD] && !touchHeldPrev_[BTN_RELOAD];
+  touch.jump = btnHeld[BTN_JUMP] && !touchHeldPrev_[BTN_JUMP];
+  touch.pause = btnHeld[BTN_PAUSE] && !touchHeldPrev_[BTN_PAUSE];
   touch.mapToggle = btnHeld[BTN_MAP] && !touchHeldPrev_[BTN_MAP];
   if (btnHeld[BTN_CHAT] && !touchHeldPrev_[BTN_CHAT]) {
     if (!st.chatOpen) {

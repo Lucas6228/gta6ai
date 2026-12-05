@@ -10,6 +10,7 @@
 #include <rlgl.h>
 
 #if defined(__ANDROID__)
+#include <android/input.h>
 #include <android_native_app_glue.h>
 #include <jni.h>
 
@@ -82,6 +83,87 @@ void enterImmersiveMode() {
   env->DeleteLocalRef(activityCls);
 
   if (attached) vm->DetachCurrentThread();
+}
+
+// ---------------------------------------------------------------------------
+// Quick-tap latch.
+//
+// raylib's Android backend only exposes the touch points that are live when the
+// game polls. A tap whose press and release both land between two frames ends
+// with pointCount == 0, so the UI never sees it. We chain the native input
+// callback: remember each pointer's downward position and, if the release
+// arrives in the same frame the press did (so the UI never sampled it), queue a
+// one-frame tap for the touch UI.
+// ---------------------------------------------------------------------------
+unsigned g_uiFrame = 0;
+int32_t (*g_raylibInput)(struct android_app*, AInputEvent*) = nullptr;
+
+struct PendingDown {
+  int id;
+  Vector2 pos;
+  unsigned frame;
+  bool valid;
+};
+PendingDown g_pendingDown[16];
+
+PendingDown* findPendingDown(int id) {
+  for (PendingDown& p : g_pendingDown) {
+    if (p.valid && p.id == id) return &p;
+  }
+  return nullptr;
+}
+
+int32_t AndroidTapInput(struct android_app* app, AInputEvent* event) {
+  if (g_raylibInput == nullptr) return 0;
+  if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) {
+    return g_raylibInput(app, event);
+  }
+
+  int32_t action = AMotionEvent_getAction(event);
+  int32_t flags = action & AMOTION_EVENT_ACTION_MASK;
+  int index = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
+              AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+
+  if (flags == AMOTION_EVENT_ACTION_DOWN || flags == AMOTION_EVENT_ACTION_POINTER_DOWN) {
+    int id = AMotionEvent_getPointerId(event, index);
+    int32_t result = g_raylibInput(app, event);
+    // raylib has now normalized the position into logical screen space.
+    Vector2 pos{0.0f, 0.0f};
+    int count = GetTouchPointCount();
+    for (int i = 0; i < count; i++) {
+      if (GetTouchPointId(i) == id) {
+        pos = GetTouchPosition(i);
+        break;
+      }
+    }
+    for (PendingDown& slot : g_pendingDown) {
+      if (!slot.valid) {
+        slot = PendingDown{id, pos, g_uiFrame, true};
+        break;
+      }
+    }
+    return result;
+  }
+
+  if (flags == AMOTION_EVENT_ACTION_CANCEL) {
+    // Some devices turn a very fast tap into CANCEL (raylib notes this too).
+    for (PendingDown& slot : g_pendingDown) {
+      if (slot.valid && slot.frame == g_uiFrame) pushQuickTap(slot.pos.x, slot.pos.y);
+      slot.valid = false;
+    }
+    return g_raylibInput(app, event);
+  }
+
+  if (flags == AMOTION_EVENT_ACTION_UP || flags == AMOTION_EVENT_ACTION_POINTER_UP) {
+    int id = AMotionEvent_getPointerId(event, index);
+    if (PendingDown* slot = findPendingDown(id)) {
+      if (slot->frame == g_uiFrame) pushQuickTap(slot->pos.x, slot->pos.y);
+      slot->valid = false;
+    }
+    return g_raylibInput(app, event);
+  }
+
+  return g_raylibInput(app, event);
 }
 #endif
 
@@ -203,6 +285,14 @@ bool appInit(int argc, char** argv) {
   SetExitKey(KEY_NULL);
   SetWindowMinSize(800, 450);
 #if defined(__ANDROID__)
+  // Chain raylib's native input handler so a tap that begins and ends between
+  // two frames still reaches the touch UI.
+  if (struct android_app* androidApp = GetAndroidApp()) {
+    if (androidApp->onInputEvent != nullptr) {
+      g_raylibInput = androidApp->onInputEvent;
+      androidApp->onInputEvent = AndroidTapInput;
+    }
+  }
   enterImmersiveMode();
 #endif
   InitAudioDevice();
@@ -230,6 +320,9 @@ bool appInit(int argc, char** argv) {
 }
 
 void appFrame() {
+#if defined(__ANDROID__)
+  ++g_uiFrame;  // quick-tap latch compares this against pending presses
+#endif
   AppState& a = *g_app;
   Game& game = a.game;
   UiState& st = a.st;
@@ -420,6 +513,14 @@ void appFrame() {
       }
     }
   }
+  // Touch pause button. The UI hides it while a menu is open, so this only
+  // ever opens the menu; the overlay's RESUME button closes it.
+  if (touch.pause && !st.chatOpen) {
+    st.pauseOpen = !st.pauseOpen;
+    st.field = 0;
+    st.mapOpen = false;
+    if (st.pauseOpen) game.saveNow();
+  }
   if (padBack && !a.padBackPrev) {
     if (!st.pauseOpen && !st.lobbyOpen && !st.helpOpen && !st.chatOpen) {
       st.mapOpen = !st.mapOpen;
@@ -514,10 +615,12 @@ void appFrame() {
 
   bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
   bool sprint = focusGame && (shift || padB || touch.run);
-  bool handbrake = focusGame && (IsKeyDown(KEY_SPACE) || padB);
+  // RUN doubles as the handbrake once driving; setSprint has no effect in a
+  // vehicle, so one touch button can serve both roles.
+  bool handbrake = focusGame && (IsKeyDown(KEY_SPACE) || padB || touch.run);
   game.setSprint(sprint);
   game.setHandbrake(handbrake);
-  if (focusGame && IsKeyPressed(KEY_SPACE)) game.requestJump();
+  if (focusGame && (IsKeyPressed(KEY_SPACE) || touch.jump)) game.requestJump();
 
   // ------------------------------------------------- weapon wheel
   bool wheelHeld = focusGame && (IsKeyDown(KEY_TAB) || padLB || touch.weaponWheel);
