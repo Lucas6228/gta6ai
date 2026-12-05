@@ -300,7 +300,11 @@ bool appInit(int argc, char** argv) {
       androidApp->onInputEvent = AndroidTapInput;
     }
   }
+#if !defined(__ANDROID__)
+  // Android: setSystemUiVisibility must run on the UI thread, and this runs on the
+  // game thread, which crashes the app at launch. Immersive mode is off on Android for now.
   enterImmersiveMode();
+#endif
 #endif
   InitAudioDevice();
 
