@@ -17,13 +17,13 @@ part of this repository and was not modified.
 | Local path | `C:\Users\Joe Biden Nigga\Documents\Default Project\gta6ai-latest` |
 | Remote | `https://github.com/Lucas6228/gta6ai.git` |
 | Branch | `main` |
-| Commit | `e796f1d61d5d6815124f5bdb16cf2b2f38e10bfd` |
-| Commit date | 2026-12-03 08:06:31 -0500 |
-| Base commit | `e796f1d` (`v1.3.6.2`) plus the v1.4.0 and v1.5.0 work described below |
-| Game version | `1.5.2` (`src/game/version.h`, `CMakeLists.txt`) |
+| Commit | `9ee5472ff2009db06a77a3e941ddaa68827bea84` |
+| Commit date | 2026-12-06 10:35:56 -0500 |
+| Base commit | `e796f1d` (`v1.3.6.2`) plus the v1.4.0 through v1.5.3 work described below |
+| Game version | `1.5.3` (`src/game/version.h`, `CMakeLists.txt`) |
 | Protocol version | `8` (`src/game/net.h`) |
-| Latest git tag | `v1.5.2` |
-| Working tree | clean; v1.5.2 tagged |
+| Latest git tag | `v1.5.3` |
+| Working tree | clean; v1.5.3 tagged |
 | Build directory | none in the clone; dependencies are fetched on first configure |
 
 The clone is the source of truth. The older `gta6-cpp` directory is stale. The local
@@ -76,7 +76,7 @@ README.md                          user-facing docs
 .github/workflows/build.yml        Windows + Linux + macOS CI
 .github/workflows/mobile.yml       Android APK + unsigned iOS IPA CI
 mobile/android/                    Gradle + CMake native raylib APK (single-player)
-mobile/ios/                        XcodeGen WKWebView wrapper + bundled game.html
+mobile/ios/                        XcodeGen native C++/raylib project (UIKit + GLES3 bridge)
 cmake/mingw-space-specs.cmake      MinGW path-with-spaces linker workaround
 src/main.cpp                       startup, CLI, input merge, fixed-step loop, render
 src/game/
@@ -824,7 +824,7 @@ Deterministic checks (no window, uses temp config dir via `GTA6_CONFIG_DIR`):
 - game: Blackbird parked at spawn, 240 frames walking finite, 900 frames Blackbird driving
   finite/accelerates/top-speed cap, traffic ≥ 26, world streamed, shooting finite, reset
   stats.
-- version: `GAME_VERSION == "1.5.2"`, current protocol accepted, 1 and 0 refused.
+- version: `GAME_VERSION == "1.5.3"`, current protocol accepted, 1 and 0 refused.
 - occupancy: every vehicle reports `CAR_SEATS = 2`, `NO_OCCUPANT` is distinct from the
   host id, entering makes the local player driver, and exiting leaves a parked car.
 - traffic: light cycle phases (NS/EW green, yellow, all red), following distance, and
@@ -867,12 +867,21 @@ PeerJS cloud.
   `PLATFORM_ANDROID`/`GRAPHICS_API_OPENGL_ES2` is defined; desktop builds keep GLSL 330.
 - The Android config directory is `android_app::activity->internalDataPath`, obtained
   through raylib's `GetAndroidApp()`.
-- iOS (`mobile/ios/`) is an XcodeGen WKWebView wrapper around the unchanged browser game,
-  because raylib 5.5 has no native iOS backend. `project.yml` declares a shared `GTA6AI`
-  scheme so headless `xcodebuild -scheme` works in CI. It is packaged unsigned for
-  AltStore, Sideloadly, or a developer certificate.
-- `mobile.yml` produces `gta6ai-android-1.5.2.apk` and
-  `gta6ai-ios-1.5.2-unsigned.ipa` on tag or manual runs.
+- Since v1.5.3 Android renders the 3D pass directly into the native surface: `main.cpp`
+  calls `InitWindow(1, 0)` so raylib adopts the display size (the non-zero width keeps
+  its orientation check landscape), while the HUD keeps its authored 720p layout by
+  drawing through a uniform `uiScale()` matrix. Pointers, touch points, scissor rects,
+  and world-to-screen name tags are converted between native and virtual space in
+  `ui.cpp`. The custom immersive-sticky JNI path is disabled because
+  `View.setSystemUiVisibility` must run on the Android UI thread; raylib's
+  `AWINDOW_FLAG_FULLSCREEN` still hides the status bar.
+- iOS (`mobile/ios/`) is a native C++/raylib 6.2 project: `KitBridge.m` owns the UIKit
+  view, EAGL/GLES3 framebuffer, CADisplayLink loop, touch dispatch, and GameController
+  input, while `rcore_ios.c` provides raylib's platform layer. `project.yml` declares a
+  shared `GTA6AI` scheme so headless `xcodebuild -scheme` works in CI. It is packaged
+  unsigned for AltStore, Sideloadly, or a developer certificate.
+- `mobile.yml` produces `gta6ai-android-1.5.3.apk` and
+  `gta6ai-ios-1.5.3-unsigned.ipa` on tag or manual runs.
 
 ---
 
