@@ -310,7 +310,7 @@ void testWeapons() {
 }
 
 void testVersion() {
-  check("game version is 1.5.2", std::string(GAME_VERSION) == "1.5.2");
+  check("game version is 1.5.3", std::string(GAME_VERSION) == "1.5.3");
   check("current build speaks the latest protocol", netProtocolAccepted(NET_PROTOCOL_VERSION));
   check("pre-handshake protocol 1 is refused", !netProtocolAccepted(1));
   check("protocol 0 is refused", !netProtocolAccepted(0));

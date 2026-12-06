@@ -11,8 +11,8 @@ android {
         applicationId 'com.gta6ai.nativegame'
         minSdk 24
         targetSdk 34
-        versionCode 150200
-        versionName '1.5.2'
+        versionCode 150300
+        versionName '1.5.3'
 
         // NativeActivity finds the game in libmain.so, built by CMake below.
         ndk {

@@ -279,6 +279,14 @@ bool appInit(int argc, char** argv) {
     initH = 720;
   }
   InitWindow(initW, initH, "GRAND THEFT OTOMATIC VI");
+#elif defined(__ANDROID__)
+  // Render straight into the device's native surface instead of a 1280x720
+  // buffer that the compositor stretches. raylib treats a zero dimension as
+  // "use the display size"; the non-zero width keeps its orientation check in
+  // landscape (0x0 would be mistaken for portrait). Apply the immersive flags
+  // first so the surface already covers the whole panel when raylib measures it.
+  enterImmersiveMode();
+  InitWindow(1, 0, "GRAND THEFT OTOMATIC VI");
 #else
   InitWindow(1280, 720, "GRAND THEFT OTOMATIC VI");
 #endif
@@ -695,12 +703,27 @@ void appFrame() {
   // ----------------------------------------------------------- render
   BeginDrawing();
   a.renderer.draw(game);
+#if defined(__ANDROID__)
+  // The 3D pass above covers the whole native framebuffer. The HUD and touch
+  // controls were authored for a 720p-tall layout, so draw that 2D layer
+  // through a uniform scale. The UI itself works in virtual coordinates and
+  // converts pointers/touches back before hit-testing.
+  float uiScaleFactor = uiScale();
+  rlDrawRenderBatchActive();
+  rlPushMatrix();
+  rlLoadIdentity();
+  rlScalef(uiScaleFactor, uiScaleFactor, 1.0f);
+#endif
   if (st.mapOpen) {
     a.ui.drawMapOnly(game, st, frame);
   } else {
     a.ui.draw(game, st, frame);
   }
   a.ui.drawTouchControls(game, st, touch);
+#if defined(__ANDROID__)
+  rlDrawRenderBatchActive();
+  rlPopMatrix();
+#endif
   a.frameCounter++;
   if (a.smokeFrames > 0 && a.frameCounter >= a.smokeFrames && !a.shotPath.empty()) {
     // Flush the pending 2D batch so glReadPixels sees this frame's HUD.

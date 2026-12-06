@@ -48,8 +48,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.gta6ai.nativegame
         APP_DISPLAY_NAME: GTA6AI
         APP_CATEGORY: public.app-category.games
-        MARKETING_VERSION: "1.5.2"
-        CURRENT_PROJECT_VERSION: "150200"
+        MARKETING_VERSION: "1.5.3"
+        CURRENT_PROJECT_VERSION: "150300"
         INFOPLIST_FILE: $(SRCROOT)/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CLANG_ENABLE_OBJC_ARC: YES

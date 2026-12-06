@@ -41,12 +41,12 @@ jobs:
         run: |
           mkdir -p dist
           cp mobile/android/app/build/outputs/apk/release/app-release.apk \
-             dist/gta6ai-android-1.5.2.apk
+             dist/gta6ai-android-1.5.3.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: gta6ai-android-1.5.2
-          path: dist/gta6ai-android-1.5.2.apk
+          name: gta6ai-android-1.5.3
+          path: dist/gta6ai-android-1.5.3.apk
           if-no-files-found: error
 
   ios:
@@ -89,12 +89,12 @@ jobs:
           mkdir -p dist/Payload
           cp -R build/Build/Products/Release-iphoneos/GTA6AI.app dist/Payload/
           cd dist
-          zip -qry gta6ai-ios-1.5.2-unsigned.ipa Payload
+          zip -qry gta6ai-ios-1.5.3-unsigned.ipa Payload
 
       - uses: actions/upload-artifact@v4
         with:
-          name: gta6ai-ios-1.5.2-unsigned
-          path: mobile/ios/dist/gta6ai-ios-1.5.2-unsigned.ipa
+          name: gta6ai-ios-1.5.3-unsigned
+          path: mobile/ios/dist/gta6ai-ios-1.5.3-unsigned.ipa
           if-no-files-found: error
 
   release:
@@ -116,15 +116,16 @@ jobs:
           prerelease: true
           make_latest: false
           files: |
-            dist/gta6ai-android-1.5.2.apk
-            dist/gta6ai-ios-1.5.2-unsigned.ipa
+            dist/gta6ai-android-1.5.3.apk
+            dist/gta6ai-ios-1.5.3-unsigned.ipa
           body: |
-            ## v1.5.2 mobile sideload builds
+            ## v1.5.3 mobile sideload builds
 
-            - **Android:** `gta6ai-android-1.5.2.apk` (arm64-v8a + armeabi-v7a, Android 7.0+)
-              - Install with `adb install gta6ai-android-1.5.2.apk` or by opening the file on the device.
+            - **Android:** `gta6ai-android-1.5.3.apk` (arm64-v8a + armeabi-v7a, Android 7.0+)
+              - Install with `adb install gta6ai-android-1.5.3.apk` or by opening the file on the device.
               - Debug-signed, so enable "install unknown apps" for your file manager/browser.
-            - **iOS (sideload only, unsigned):** `gta6ai-ios-1.5.2-unsigned.ipa`
+              - The 3D scene now renders at the device's native resolution instead of a stretched 1280x720 buffer; the HUD keeps its readable size with a scaled 720p layout.
+            - **iOS (sideload only, unsigned):** `gta6ai-ios-1.5.3-unsigned.ipa`
               - The native C++/raylib game compiled for iPhone and iPad, not a web wrapper.
               - Sideload with AltStore, Sideloadly, or TrollStore (iOS 16+).
               - Multiplayer is disabled in the iOS build; the single-player game is complete.

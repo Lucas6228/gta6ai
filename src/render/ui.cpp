@@ -120,7 +120,56 @@ float g_quickTapX[kMaxQuickTaps];
 float g_quickTapY[kMaxQuickTaps];
 int g_quickTapCount = 0;
 
+// Mouse position and touch points arrive in native framebuffer pixels. Convert
+// them into the virtual UI space before hit-testing or drawing.
+Vector2 uiPointer() {
+  Vector2 p = GetMousePosition();
+  float s = uiScale();
+  if (s > 0.0f) {
+    p.x /= s;
+    p.y /= s;
+  }
+  return p;
+}
+
+Vector2 uiTouchPoint(int index) {
+  Vector2 p = GetTouchPosition(index);
+  float s = uiScale();
+  if (s > 0.0f) {
+    p.x /= s;
+    p.y /= s;
+  }
+  return p;
+}
+
 }  // namespace
+
+float uiScale() {
+#if defined(__ANDROID__)
+  int h = GetScreenHeight();
+  if (h <= 0) return 1.0f;
+  // Preserve the authored physical size of HUD text and touch targets while the
+  // 3D pass uses the whole native framebuffer. The clamp only guards unusual
+  // window sizes.
+  return clampf((float)h / 720.0f, 0.6f, 4.0f);
+#else
+  return 1.0f;
+#endif
+}
+
+int uiWidth() {
+  float s = uiScale();
+  int w = GetScreenWidth();
+  if (s <= 0.0f) return w;
+  return (int)std::lround((float)w / s);
+}
+
+int uiHeight() {
+  float s = uiScale();
+  int h = GetScreenHeight();
+  if (s <= 0.0f) return h;
+  return (int)std::lround((float)h / s);
+}
 
 void pushQuickTap(float x, float y) {
   if (g_quickTapCount >= kMaxQuickTaps) return;
@@ -177,7 +226,7 @@ void UI::panel(Rectangle r) {
 }
 
 bool UI::button(Rectangle r, const std::string& label, bool primary, bool active) {
-  Vector2 m = GetMousePosition();
+  Vector2 m = uiPointer();
   bool hover = CheckCollisionPointRec(m, r);
   bool lit = primary || active;
   Color bg = lit ? kGold : kBtn;
@@ -194,7 +243,7 @@ bool UI::button(Rectangle r, const std::string& label, bool primary, bool active
 void UI::field(Rectangle r, const std::string& value, int fieldId, UiState& st,
                const std::string& placeholder, bool password) {
   bool focused = st.field == fieldId;
-  Vector2 m = GetMousePosition();
+  Vector2 m = uiPointer();
   if (CheckCollisionPointRec(m, r) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
     st.field = fieldId;
     st.confirmReset = false;
@@ -219,9 +268,9 @@ void UI::field(Rectangle r, const std::string& value, int fieldId, UiState& st,
 
 void UI::drawChatLog(Game& game, bool chatOpen) {
   if (game.s.chat.empty()) return;
-  int W = GetScreenWidth();
+  int W = uiWidth();
   (void)W;
-  int H = GetScreenHeight();
+  int H = uiHeight();
   float base = (float)H - (chatOpen ? 232.0f : 158.0f);
   int shown = 0;
   for (int i = (int)game.s.chat.size() - 1; i >= 0 && shown < 6; i--) {
@@ -244,8 +293,8 @@ void UI::drawChatLog(Game& game, bool chatOpen) {
 }
 
 void UI::drawChatInput(Game& game, UiState& st) {
-  int W = GetScreenWidth();
-  int H = GetScreenHeight();
+  int W = uiWidth();
+  int H = uiHeight();
   float w = std::min(560.0f, W * 0.86f);
   float x = (W - w) * 0.5f;
   Rectangle r{x, (float)H - 96.0f, w, 38.0f};
@@ -370,7 +419,8 @@ void UI::drawMinimap(Game& game, float x0, float y0, float mm) {
   auto tx = [&](float wx) { return x0 + mm * 0.5f + (wx - cx) * s; };
   auto tz = [&](float wz) { return y0 + mm * 0.5f + (wz - cz) * s; };
 
-  BeginScissorMode((int)x0, (int)y0, (int)mm, (int)mm);
+  BeginScissorMode((int)std::lround(x0 * uiScale()), (int)std::lround(y0 * uiScale()),
+                   (int)std::lround(mm * uiScale()), (int)std::lround(mm * uiScale()));
   DrawRectangle((int)x0, (int)y0, (int)mm, (int)mm, Color{13, 34, 48, 255});
 
   float destX = x0 + mm * 0.5f + (-MAP_HALF_SIZE - cx) * s;
@@ -410,8 +460,8 @@ void UI::drawMinimap(Game& game, float x0, float y0, float mm) {
 }
 
 void UI::drawFullMap(Game& game, UiState& st) {
-  int W = GetScreenWidth();
-  int H = GetScreenHeight();
+  int W = uiWidth();
+  int H = uiHeight();
   DrawRectangle(0, 0, W, H, Color{5, 7, 9, 236});
 
   float mapSize = std::min((float)W * 0.86f, (float)H * 0.80f);
@@ -482,8 +532,8 @@ void UI::drawMapOnly(Game& game, UiState& st, float dt) {
 
 void UI::drawNameTags(Game& game) {
   if (game.remotes.empty()) return;
-  int W = GetScreenWidth();
-  int H = GetScreenHeight();
+  int W = uiWidth();
+  int H = uiHeight();
   Camera3D camera{};
   camera.position = {game.cam.eye.x, game.cam.eye.y, game.cam.eye.z};
   camera.target = {game.cam.eye.x + game.cam.fwd.x * 20.0f,
@@ -501,6 +551,13 @@ void UI::drawNameTags(Game& game) {
     float dwx = wp.x - game.cam.eye.x, dwy = wp.y - game.cam.eye.y, dwz = wp.z - game.cam.eye.z;
     if (dwx * game.cam.fwd.x + dwy * game.cam.fwd.y + dwz * game.cam.fwd.z <= 0.0f) continue;
     Vector2 sp = GetWorldToScreen(wp, camera);
+    // GetWorldToScreen works in native framebuffer space; the HUD is drawn in
+    // the virtual (scaled) UI space.
+    float ss = uiScale();
+    if (ss > 0.0f) {
+      sp.x /= ss;
+      sp.y /= ss;
+    }
     if (sp.x < -60.0f || sp.x > (float)W + 60.0f || sp.y < -40.0f || sp.y > (float)H + 40.0f) continue;
 
     std::string name = fit(r.name, 18);
@@ -561,8 +618,8 @@ void UI::drawWeaponHud(Game& game) {
 
 void UI::drawWeaponWheel(Game& game) {
   if (!game.s.wheelOpen) return;
-  int W = GetScreenWidth();
-  int H = GetScreenHeight();
+  int W = uiWidth();
+  int H = uiHeight();
   float cx = (float)W * 0.5f;
   float cy = (float)H * 0.5f;
   float radius = std::min((float)W, (float)H) * 0.29f;
@@ -604,8 +661,8 @@ void UI::drawWeaponWheel(Game& game) {
 
 void UI::drawHud(Game& game, UiState& st, float dt) {
   (void)dt;
-  int W = GetScreenWidth();
-  int H = GetScreenHeight();
+  int W = uiWidth();
+  int H = uiHeight();
   const Player& P = game.s.player;
 
   // ---- health
@@ -741,8 +798,8 @@ void UI::drawHud(Game& game, UiState& st, float dt) {
 }
 
 void UI::drawPause(Game& game, UiState& st, float dt) {
-  int W = GetScreenWidth();
-  int H = GetScreenHeight();
+  int W = uiWidth();
+  int H = uiHeight();
   DrawRectangle(0, 0, W, H, Color{5, 7, 9, 158});
 
   float pw = std::min((float)W * 0.92f, 430.0f);
@@ -835,8 +892,8 @@ void UI::drawPause(Game& game, UiState& st, float dt) {
 }
 
 void UI::drawLobby(Game& game, UiState& st, float dt) {
-  int W = GetScreenWidth();
-  int H = GetScreenHeight();
+  int W = uiWidth();
+  int H = uiHeight();
   DrawRectangle(0, 0, W, H, Color{5, 7, 9, 158});
 
   uint64_t blockLeft = 0;
@@ -943,8 +1000,8 @@ void UI::drawLobby(Game& game, UiState& st, float dt) {
 }
 
 void UI::drawHelp(UiState& st) {
-  int W = GetScreenWidth();
-  int H = GetScreenHeight();
+  int W = uiWidth();
+  int H = uiHeight();
   DrawRectangle(0, 0, W, H, Color{5, 7, 9, 158});
   float pw = std::min((float)W * 0.94f, 500.0f);
   float ph = std::min((float)H * 0.94f, 540.0f);
@@ -1024,14 +1081,22 @@ void UI::drawTouchControls(Game& game, UiState& st, TouchInput& touch) {
   Vector2 quickPos[kMaxQuickTaps];
   int quickCount = g_quickTapCount;
   if (quickCount > kMaxQuickTaps) quickCount = kMaxQuickTaps;
-  for (int i = 0; i < quickCount; i++) quickPos[i] = Vector2{g_quickTapX[i], g_quickTapY[i]};
+  for (int i = 0; i < quickCount; i++) {
+    Vector2 q{g_quickTapX[i], g_quickTapY[i]};
+    float s = uiScale();
+    if (s > 0.0f) {
+      q.x /= s;
+      q.y /= s;
+    }
+    quickPos[i] = q;
+  }
   g_quickTapCount = 0;
 
   if (!st.touchMode) return;
   if (st.pauseOpen || st.lobbyOpen || st.helpOpen) return;
 
-  int W = GetScreenWidth();
-  int H = GetScreenHeight();
+  int W = uiWidth();
+  int H = uiHeight();
   // Scale the whole cluster with the shortest screen edge so phones and
   // tablets get comfortable targets without overflowing.
   float u = clampf(std::min((float)W, (float)H) / 720.0f, 0.72f, 1.55f);
@@ -1083,7 +1148,7 @@ void UI::drawTouchControls(Game& game, UiState& st, TouchInput& touch) {
   bool synthetic[32] = {};
   for (int i = 0; i < count; i++) {
     ids[i] = GetTouchPointId(i);
-    pos[i] = GetTouchPosition(i);
+    pos[i] = uiTouchPoint(i);
   }
   // Flash queued one-frame taps as synthetic fingers. Negative ids keep them
   // distinct from any real pointer.

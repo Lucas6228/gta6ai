@@ -33,6 +33,14 @@ struct TouchInput {
 // them as synthetic fingers for exactly one frame.
 void pushQuickTap(float x, float y);
 
+// Android renders the 3D scene directly into the device's native framebuffer.
+// The HUD was authored for a 720p-tall landscape layout, so it is drawn in a
+// virtual coordinate space and scaled up uniformly. On every other platform the
+// scale is 1, so these helpers return the real screen size.
+float uiScale();
+int uiWidth();
+int uiHeight();
+
 // Number of virtual buttons drawn by UI::drawTouchControls. Kept in sync with
 // the BTN_* enum in ui.cpp (a static_assert there enforces it).
 constexpr int kTouchButtonCount = 10;
