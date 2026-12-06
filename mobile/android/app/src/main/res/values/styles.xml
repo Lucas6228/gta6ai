@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- True edge-to-edge fullscreen: no title bar, no action bar, and the
-         game may paint into the notch/cutout area. The native activity also
-         requests sticky immersive mode through JNI at startup. -->
+    <!-- Edge-to-edge fullscreen: no title bar, no action bar, and the game may
+         paint into the notch/cutout area. The status bar is hidden by
+         windowFullscreen plus raylib's AWINDOW_FLAG_FULLSCREEN. Sticky
+         immersive JNI is intentionally not used: View.setSystemUiVisibility
+         must run on the Android UI thread, and calling it from the game thread
+         crashed at launch. The navigation bar may therefore remain inset. -->
     <style name="GTA6Theme" parent="@android:style/Theme.Black.NoTitleBar.Fullscreen">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowNoTitle">true</item>
