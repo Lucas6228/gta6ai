@@ -12,7 +12,6 @@
 #if defined(__ANDROID__)
 #include <android/input.h>
 #include <android_native_app_glue.h>
-#include <jni.h>
 
 // raylib's Android backend defines this but does not declare it in raylib.h.
 extern "C" struct android_app *GetAndroidApp(void);
@@ -35,56 +34,6 @@ float clampStick(float v) {
 }
 
 #if defined(__ANDROID__)
-// Hide the status and navigation bars and let the game draw under the cutout.
-// NativeActivity has no Java subclass, so JNI is the shortest path to the
-// Window/DecorView APIs. Immersive-sticky means a swipe reveals the bars briefly
-// and they slide away again.
-void enterImmersiveMode() {
-  struct android_app* app = GetAndroidApp();
-  if (!app || !app->activity || !app->activity->vm || !app->activity->clazz) return;
-
-  JavaVM* vm = app->activity->vm;
-  JNIEnv* env = nullptr;
-  bool attached = false;
-  if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
-    if (vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
-    attached = true;
-  }
-
-  jobject activity = app->activity->clazz;
-  jclass activityCls = env->GetObjectClass(activity);
-  jmethodID getWindow = env->GetMethodID(activityCls, "getWindow", "()Landroid/view/Window;");
-  if (getWindow) {
-    jobject window = env->CallObjectMethod(activity, getWindow);
-    if (window) {
-      jclass windowCls = env->GetObjectClass(window);
-      jmethodID getDecorView =
-          env->GetMethodID(windowCls, "getDecorView", "()Landroid/view/View;");
-      if (getDecorView) {
-        jobject decor = env->CallObjectMethod(window, getDecorView);
-        if (decor) {
-          jclass viewCls = env->GetObjectClass(decor);
-          jmethodID setSystemUi =
-              env->GetMethodID(viewCls, "setSystemUiVisibility", "(I)V");
-          if (setSystemUi) {
-            // IMMERSIVE_STICKY | FULLSCREEN | HIDE_NAVIGATION |
-            // LAYOUT_STABLE | LAYOUT_HIDE_NAVIGATION | LAYOUT_FULLSCREEN
-            const jint flags = 4096 | 4 | 2 | 256 | 512 | 1024;
-            env->CallVoidMethod(decor, setSystemUi, flags);
-          }
-          env->DeleteLocalRef(viewCls);
-          env->DeleteLocalRef(decor);
-        }
-      }
-      env->DeleteLocalRef(windowCls);
-      env->DeleteLocalRef(window);
-    }
-  }
-  env->DeleteLocalRef(activityCls);
-
-  if (attached) vm->DetachCurrentThread();
-}
-
 // ---------------------------------------------------------------------------
 // Quick-tap latch.
 //
@@ -267,6 +216,11 @@ bool appInit(int argc, char** argv) {
   }
 
   unsigned int flags = FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT;
+#if defined(GTA6_IOS)
+  // The iOS bridge already hands raylib pixel-sized dimensions, but the flag
+  // keeps the intent explicit and is harmless because GetWindowScaleDPI() is 1.
+  flags |= FLAG_WINDOW_HIGHDPI;
+#endif
   SetConfigFlags(flags);
 #if defined(GTA6_IOS)
   // The UIKit bridge pushed the real drawable size into raylib before calling
@@ -283,9 +237,9 @@ bool appInit(int argc, char** argv) {
   // Render straight into the device's native surface instead of a 1280x720
   // buffer that the compositor stretches. raylib treats a zero dimension as
   // "use the display size"; the non-zero width keeps its orientation check in
-  // landscape (0x0 would be mistaken for portrait). Apply the immersive flags
-  // first so the surface already covers the whole panel when raylib measures it.
-  enterImmersiveMode();
+  // landscape (0x0 would be mistaken for portrait). raylib applies
+  // AWINDOW_FLAG_FULLSCREEN in InitPlatform before it measures the surface, so
+  // the status bar is already hidden when the native size is captured.
   InitWindow(1, 0, "GRAND THEFT OTOMATIC VI");
 #else
   InitWindow(1280, 720, "GRAND THEFT OTOMATIC VI");
@@ -301,7 +255,10 @@ bool appInit(int argc, char** argv) {
       androidApp->onInputEvent = AndroidTapInput;
     }
   }
-  enterImmersiveMode();
+  // Immersive-sticky needs View.setSystemUiVisibility on the UI thread; calling
+  // it from this game thread crashes at launch. raylib's own
+  // AWINDOW_FLAG_FULLSCREEN in InitPlatform already hides the status bar, so
+  // native-resolution rendering works without the custom JNI path.
 #endif
   InitAudioDevice();
 
@@ -570,6 +527,25 @@ void appFrame() {
     if (wheel != 0.0f) {
       if (game.weaponWheelOpen()) game.cycleWeapon(wheel > 0.0f ? 1 : -1);
       else game.cam.dist = clampf(game.cam.dist - wheel * 1.6f, 6.0f, 48.0f);
+    }
+    // Pinch to zoom the camera on touch screens: fingers apart zooms in. Only
+    // honour pinches in the upper part of the screen so the on-screen stick and
+    // buttons in the lower corners do not zoom the camera while they are held.
+    static float lastPinchDist = 0.0f;
+    if (GetTouchPointCount() >= 2) {
+      Vector2 p0 = GetTouchPosition(0), p1 = GetTouchPosition(1);
+      float pinchTop = GetScreenHeight() * 0.45f;
+      if (p0.y < pinchTop && p1.y < pinchTop) {
+        float pd = std::sqrt((p1.x - p0.x) * (p1.x - p0.x) + (p1.y - p0.y) * (p1.y - p0.y));
+        if (lastPinchDist > 1.0f && pd > 1.0f) {
+          game.cam.dist = clampf(game.cam.dist * (lastPinchDist / pd), 6.0f, 48.0f);
+        }
+        lastPinchDist = pd;
+      } else {
+        lastPinchDist = 0.0f;
+      }
+    } else {
+      lastPinchDist = 0.0f;
     }
   }
   a.padAPrev = padA;
