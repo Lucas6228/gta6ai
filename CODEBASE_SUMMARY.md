@@ -858,8 +858,9 @@ PeerJS cloud.
 ### Mobile packaging
 
 - Android (`mobile/android/`) is a native raylib 5.5 Gradle/CMake project for API 24+,
-  `arm64-v8a` and `armeabi-v7a`, OpenGL ES 2. It builds the same `gta6_core`, renderer, UI,
-  audio, and `main.cpp`, but with `GTA6_ENABLE_NETWORK=OFF`.
+  `arm64-v8a`, `armeabi-v7a`, and `x86_64` (the latter for emulators and Intel
+  Chromebooks), OpenGL ES 2. It builds the same `gta6_core`, renderer, UI, audio, and
+  `main.cpp`, but with `GTA6_ENABLE_NETWORK=OFF`.
 - The Android CMake project passes `PLATFORM=Android` and
   `GRAPHICS_API_OPENGL_ES2`, includes the NDK `native_app_glue`, and forces
   `ANativeActivity_onCreate` into the final `libmain.so`.
